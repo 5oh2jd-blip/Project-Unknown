@@ -1,0 +1,1675 @@
+// Project Unknown - a new VISE / ViceHook menu for GTA VI 1.0.2.1.
+// Menu key: F2.
+#include <windows.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "main.h"
+#include "game.h"
+#include "gamepad.h"
+#include "hash.h"
+#include "input_block.h"
+#include "menu.h"
+#include "vehicle_data.inc"
+#include "vh.h"
+#include "gameinput.h"
+
+float g_uiOffX = 0.0f;
+float g_uiOffY = 0.0f;
+int g_uiSizeIndex = 1;
+int g_uiThemeIndex = 0;
+int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
+bool g_textMode = false;  // model name entry popup
+char g_textBuf[64] = {};
+int g_textLen = 0;
+
+namespace {
+
+// ---- Options --------------------------------------------------------------
+bool g_god = false;
+bool g_neverWanted = false;
+bool g_infiniteAmmo = false;
+bool g_noRagdoll = false;
+bool g_stamina = false;
+bool g_invisible = false;
+bool g_policeIgnore = false;
+bool g_lockWanted = false;
+bool g_healthRegen = false;
+bool g_noEject = false;
+bool g_freezePlayer = false;
+bool g_everyoneIgnore = false;
+bool g_noclip = false;
+bool g_superJump = false;
+int g_wantedLevel = 0;
+int g_runSpeedIndex = 0;
+int g_jumpHeightIndex = 0;
+int g_powerIndex = 0;
+int g_topSpeedIndex = 0;
+int g_brakeIndex = 0;
+int g_gripIndex = 0;
+int g_brakeForceIndex = 0;
+int g_massIndex = 0;
+int g_speedCapIndex = 0;
+int g_steerIndex = 0;
+int g_paintPrimaryIndex = 0;
+int g_paintSecondaryIndex = 0;
+int g_vjumpHeightIndex = 2;
+bool g_vehicleGod = false;
+bool g_autoRepair = false;
+bool g_alwaysClean = false;
+bool g_siren = false;
+bool g_nitrous = false;
+bool g_infiniteFuel = false;
+bool g_showSpeedo = false;
+bool g_spawnInside = true;
+bool g_spawnDespawnPrev = false;
+bool g_spawnUnlock = false;
+bool g_spawnNoTracker = false;
+Entity g_lastSpawn{};
+std::vector<Entity> g_mySpawns;
+bool g_freezeTime = false;
+bool g_slowMotion = false;
+bool g_noRandomPolice = false;
+int g_weatherIndex = 0;
+int g_timeIndex = 2;
+int g_vehicleIndex = 0;
+int g_vehicleClassIndex = 0;
+bool g_focus = false;
+int g_gravityIndex = 0;
+int g_moneyIndex = 1;
+int g_trafficIndex = 4;
+int g_pedsIndex = 4;
+int g_speedUnitIndex = 0;
+bool g_jumpForward = false;
+bool g_explosiveLanding = false;
+int g_autoSpeedIndex = 1;
+bool g_hasSavedPos = false;
+float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
+
+const VehClass& currentVehicleClass() {
+    if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
+    return kVehicleClasses[g_vehicleClassIndex];
+}
+
+const char* const* vehicleOptions(int* count) {
+    const VehClass& c = currentVehicleClass();
+    if (count) *count = c.count;
+    return c.names;
+}
+
+const char* const kMoneyNames[] = {"$10,000", "$50,000", "$100,000", "$250,000", "$500,000", "$1,000,000"};
+const int64_t kMoneyVals[] = {10000, 50000, 100000, 250000, 500000, 1000000};
+constexpr int kMoneyCount = static_cast<int>(sizeof(kMoneyNames) / sizeof(kMoneyNames[0]));
+
+const char* const kUiSizeNames[] = {"Small", "Medium", "Large", "X Large"};
+constexpr int kUiSizeCount = 4;
+const char* const kUiThemeNames[] = {"Red", "Blue", "Green", "Purple", "Orange", "Cyan", "Gold"};
+constexpr int kUiThemeCount = 7;
+
+const char* const kWeatherNames[] = {"Extrasunny", "Clear", "Clouds", "Overcast", "Rain",
+                                     "Thunder", "Foggy", "Smog", "Hurricane"};
+constexpr int kWeatherCount = static_cast<int>(sizeof(kWeatherNames) / sizeof(kWeatherNames[0]));
+
+const char* const kTimeNames[] = {"05:00", "08:00", "12:00", "16:00", "19:00", "22:00", "01:00"};
+const int kTimeHours[] = {5, 8, 12, 16, 19, 22, 1};
+constexpr int kTimeCount = static_cast<int>(sizeof(kTimeNames) / sizeof(kTimeNames[0]));
+
+const char* const kGravityNames[] = {"Normal", "Low", "Very Low", "None"};
+constexpr int kGravityCount = 4;
+
+const char* const kDensityNames[] = {"None", "x0.25", "x0.5", "x0.75", "Normal", "x1.5", "x2"};
+const float kDensityVals[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
+constexpr int kDensityCount = 7;
+
+const char* const kSpeedUnitNames[] = {"KM/H", "MPH", "M/S"};
+constexpr int kSpeedUnitCount = 3;
+
+const char* const kAutoSpeedNames[] = {"60 km/h", "90 km/h", "120 km/h", "160 km/h"};
+const float kAutoSpeedVals[] = {16.67f, 25.0f, 33.33f, 44.44f};
+constexpr int kAutoSpeedCount = 4;
+
+const char* const kStarNames[] = {"0 Stars", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars", "6 Stars"};
+constexpr int kStarCount = static_cast<int>(sizeof(kStarNames) / sizeof(kStarNames[0]));
+
+const char* const kRunNames[] = {"1x", "1.5x", "2x", "3x", "5x"};
+const float kRunVals[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
+constexpr int kRunCount = 5;
+
+const char* const kJumpNames[] = {"3 m", "5 m", "10 m", "20 m", "50 m"};
+const float kJumpVals[] = {3.0f, 5.0f, 10.0f, 20.0f, 50.0f};
+constexpr int kJumpCount = 5;
+
+const char* const kPowerNames[] = {"Stock", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+const float kPowerVals[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
+constexpr int kPowerCount = 8;
+
+const char* const kTopNames[] = {"Stock", "+10%", "+20%", "+30%", "+40%", "+50%"};
+const int kTopPct[] = {0, 10, 20, 30, 40, 50};
+constexpr int kTopCount = 6;
+
+const char* const kBrakeNames[] = {"Stock", "2x", "3x", "5x", "10x", "Instant"};
+constexpr int kBrakeCount = 6;
+
+const char* const kGripNames[] = {"Stock", "125%", "150%", "200%", "300%", "500%"};
+const float kGripVals[] = {1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 5.0f};
+constexpr int kGripCount = 6;
+
+const char* const kBrakeForceNames[] = {"Stock", "1.5x", "2x", "3x", "5x"};
+const float kBrakeForceVals[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
+constexpr int kBrakeForceCount = 5;
+
+const char* const kMassNames[] = {"Stock", "750 kg", "1250 kg", "2000 kg", "3500 kg", "6000 kg"};
+const float kMassVals[] = {0.0f, 750.0f, 1250.0f, 2000.0f, 3500.0f, 6000.0f};
+constexpr int kMassCount = 6;
+
+const char* const kSpeedCapNames[] = {"Stock", "100 km/h", "180 km/h", "250 km/h", "350 km/h", "500 km/h"};
+const float kSpeedCapVals[] = {0.0f, 27.78f, 50.0f, 69.44f, 97.22f, 138.89f};
+constexpr int kSpeedCapCount = 6;
+
+const char* const kSteerNames[] = {"Stock", "0.7x", "0.85x", "1.15x", "1.3x"};
+const float kSteerVals[] = {1.0f, 0.7f, 0.85f, 1.15f, 1.3f};
+constexpr int kSteerCount = 5;
+
+const char* const kPaintNames[] = {"Stock", "Red", "Blue", "Green", "Yellow", "White",
+                                   "Black", "Orange", "Purple", "Pink", "Cyan", "Gold"};
+const uint32_t kPaintRgb[] = {0, 0xFF2020, 0x2050FF, 0x20C040, 0xFFD020, 0xF2F2F2,
+                              0x101010, 0xFF8000, 0x9020D0, 0xFF50A0, 0x20D0D0, 0xE0B030};
+constexpr int kPaintCount = 12;
+
+const char* const kVJumpNames[] = {"1 m", "2 m", "3 m", "5 m", "8 m", "10 m"};
+const float kVJumpVals[] = {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 10.0f};
+constexpr int kVJumpCount = 6;
+
+// ---- Globals --------------------------------------------------------------
+HMODULE g_module = nullptr;
+std::wstring g_dataDir;
+std::wstring g_settingsPath;
+std::vector<MenuCategory> g_menu;
+MenuState g_state;
+char g_status[160] = {};
+ULONGLONG g_statusTick = 0;
+Entity g_lastPed{};
+Entity g_guardedVeh{};
+Entity g_noclipEnt{};
+Vector3 g_noclipPos{};
+Entity g_sirenVeh{};
+Entity g_fuelVeh{};
+float g_speedMps = 0.0f;
+
+// ---- Key queue ------------------------------------------------------------
+constexpr int kKeyCap = 64;
+std::atomic<uint32_t> g_keyHead{0};
+std::atomic<uint32_t> g_keyTail{0};
+uint32_t g_keys[kKeyCap] = {};
+
+void pushKey(uint32_t vk) {
+    const uint32_t head = g_keyHead.load(std::memory_order_relaxed);
+    const uint32_t next = (head + 1) % kKeyCap;
+    if (next == g_keyTail.load(std::memory_order_acquire)) return;
+    g_keys[head] = vk;
+    g_keyHead.store(next, std::memory_order_release);
+}
+
+bool popKey(uint32_t& vk) {
+    const uint32_t tail = g_keyTail.load(std::memory_order_relaxed);
+    if (tail == g_keyHead.load(std::memory_order_acquire)) return false;
+    vk = g_keys[tail];
+    g_keyTail.store((tail + 1) % kKeyCap, std::memory_order_release);
+    return true;
+}
+
+bool g_padSeen = false;  // getPadState gave a pad this frame
+
+void onKey(DWORD key, WORD repeats, BYTE scanCode, BOOL isExtended, BOOL isWithAlt, BOOL wasDownBefore,
+           BOOL isUpNow) {
+    (void)repeats;
+    (void)scanCode;
+    (void)isExtended;
+    (void)isWithAlt;
+    if (isUpNow || wasDownBefore) return;
+    // Pad buttons arrive here too. Use them only as a fallback when getPadState
+    // has no pad, so one press is never handled twice.
+    if (key >= 0xC3 && key <= 0xD2) {
+        if (g_padSeen) return;
+        uint32_t mapped = 0;
+        if (key == VK_GAMEPAD_A) mapped = VK_RETURN;
+        else if (key == VK_GAMEPAD_B) mapped = VK_BACK;
+        else if (key == VK_GAMEPAD_DPAD_UP) mapped = VK_UP;
+        else if (key == VK_GAMEPAD_DPAD_DOWN) mapped = VK_DOWN;
+        else if (key == VK_GAMEPAD_DPAD_LEFT) mapped = VK_LEFT;
+        else if (key == VK_GAMEPAD_DPAD_RIGHT) mapped = VK_RIGHT;
+        if (mapped) {
+            g_inputKind = (getPadKind() == VH_PAD_PLAYSTATION) ? 2 : 1;
+            pushKey(mapped);
+        }
+        return;
+    }
+    if (key > 0 && key < 256) {
+        g_inputKind = 0;
+        pushKey(key);
+    }
+}
+
+// ---- Small helpers --------------------------------------------------------
+std::string toUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), &out[0], n, nullptr, nullptr);
+    return out;
+}
+
+void appendLog(const char* text) {
+    if (g_dataDir.empty()) return;
+    const std::wstring path = g_dataDir + L"menu.log";
+    FILE* f = _wfopen(path.c_str(), L"ab");
+    if (!f) return;
+    std::fprintf(f, "%s\n", text);
+    std::fclose(f);
+}
+
+void setStatus(const char* text) {
+    std::snprintf(g_status, sizeof(g_status), "%s", text);
+    g_statusTick = GetTickCount64();
+}
+
+void saveSettings() {
+    if (g_settingsPath.empty()) return;
+    FILE* f = _wfopen(g_settingsPath.c_str(), L"wb");
+    if (!f) return;
+    std::fprintf(f,
+                 "[menu]\n"
+                 "god=%d\n"
+                 "never_wanted=%d\n"
+                 "infinite_ammo=%d\n"
+                 "no_ragdoll=%d\n"
+                 "stamina=%d\n"
+                 "invisible=%d\n"
+                 "police_ignore=%d\n"
+                 "lock_wanted=%d\n"
+                 "wanted_level=%d\n"
+                 "health_regen=%d\n"
+                 "no_eject=%d\n"
+                 "freeze_player=%d\n"
+                 "everyone_ignore=%d\n"
+                 "noclip=%d\n"
+                 "run_speed=%d\n"
+                 "super_jump=%d\n"
+                 "jump_height=%d\n"
+                 "power=%d\n"
+                 "top_speed=%d\n"
+                 "brake=%d\n"
+                 "grip=%d\n"
+                 "brake_force=%d\n"
+                 "mass=%d\n"
+                 "speed_cap=%d\n"
+                 "steering=%d\n"
+                 "paint_primary=%d\n"
+                 "paint_secondary=%d\n"
+                 "nitrous=%d\n"
+                 "siren=%d\n"
+                 "infinite_fuel=%d\n"
+                 "speedo=%d\n"
+                 "vjump_height=%d\n"
+                 "vehicle_god=%d\n"
+                 "auto_repair=%d\n"
+                 "always_clean=%d\n"
+                 "spawn_inside=%d\n"
+                 "spawn_despawn_prev=%d\n"
+                 "spawn_unlock=%d\n"
+                 "spawn_no_tracker=%d\n"
+                 "freeze_time=%d\n"
+                 "slow_motion=%d\n"
+                 "no_random_police=%d\n"
+                 "weather=%d\n"
+                 "time=%d\n"
+                 "vehicle=%d\n"
+                 "vehicle_class=%d\n"
+                 "focus=%d\n"
+                 "gravity=%d\n"
+                 "traffic=%d\n"
+                 "peds=%d\n"
+                 "speed_unit=%d\n"
+                 "jump_forward=%d\n"
+                 "explosive_landing=%d\n"
+                 "auto_speed=%d\n"
+                 "saved_pos=%d\n"
+                 "saved_x=%d\n"
+                 "saved_y=%d\n"
+                 "saved_z=%d\n"
+                 "money_amount=%d\n"
+                 "ui_x=%d\n"
+                 "ui_y=%d\n"
+                 "ui_size=%d\n"
+                 "ui_theme=%d\n",
+                 g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
+                 g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
+                 g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
+                 g_everyoneIgnore ? 1 : 0, g_noclip ? 1 : 0, g_runSpeedIndex, g_superJump ? 1 : 0,
+                 g_jumpHeightIndex, g_powerIndex, g_topSpeedIndex, g_brakeIndex, g_gripIndex, g_brakeForceIndex, g_massIndex,
+                 g_speedCapIndex, g_steerIndex, g_paintPrimaryIndex, g_paintSecondaryIndex, g_nitrous ? 1 : 0,
+                 g_siren ? 1 : 0, g_infiniteFuel ? 1 : 0, g_showSpeedo ? 1 : 0, g_vjumpHeightIndex,
+                 g_vehicleGod ? 1 : 0, g_autoRepair ? 1 : 0, g_alwaysClean ? 1 : 0, g_spawnInside ? 1 : 0,
+                 g_spawnDespawnPrev ? 1 : 0, g_spawnUnlock ? 1 : 0, g_spawnNoTracker ? 1 : 0,
+                 g_freezeTime ? 1 : 0, g_slowMotion ? 1 : 0, g_noRandomPolice ? 1 : 0, g_weatherIndex, g_timeIndex, g_vehicleIndex,
+                 g_vehicleClassIndex, g_focus ? 1 : 0, g_gravityIndex, g_trafficIndex, g_pedsIndex, g_speedUnitIndex,
+                 g_jumpForward ? 1 : 0, g_explosiveLanding ? 1 : 0, g_autoSpeedIndex,
+                 g_hasSavedPos ? 1 : 0, static_cast<int>(g_savedPosX * 100.0f), static_cast<int>(g_savedPosY * 100.0f),
+                 static_cast<int>(g_savedPosZ * 100.0f), g_moneyIndex,
+                 static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex);
+    std::fclose(f);
+}
+
+void loadSettings() {
+    if (g_settingsPath.empty()) return;
+    FILE* f = _wfopen(g_settingsPath.c_str(), L"rb");
+    if (!f) return;
+    char line[160];
+    while (std::fgets(line, sizeof(line), f)) {
+        char* eq = std::strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char* key = line;
+        while (*key == ' ' || *key == '\t') ++key;
+        char* end = key + std::strlen(key);
+        while (end > key && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) --end;
+        *end = '\0';
+        const int value = std::atoi(eq + 1);
+        if (std::strcmp(key, "god") == 0) g_god = value != 0;
+        else if (std::strcmp(key, "never_wanted") == 0) g_neverWanted = value != 0;
+        else if (std::strcmp(key, "infinite_ammo") == 0) g_infiniteAmmo = value != 0;
+        else if (std::strcmp(key, "no_ragdoll") == 0) g_noRagdoll = value != 0;
+        else if (std::strcmp(key, "stamina") == 0) g_stamina = value != 0;
+        else if (std::strcmp(key, "invisible") == 0) g_invisible = value != 0;
+        else if (std::strcmp(key, "police_ignore") == 0) g_policeIgnore = value != 0;
+        else if (std::strcmp(key, "lock_wanted") == 0) g_lockWanted = value != 0;
+        else if (std::strcmp(key, "wanted_level") == 0) g_wantedLevel = value;
+        else if (std::strcmp(key, "health_regen") == 0) g_healthRegen = value != 0;
+        else if (std::strcmp(key, "no_eject") == 0) g_noEject = value != 0;
+        else if (std::strcmp(key, "freeze_player") == 0) g_freezePlayer = value != 0;
+        else if (std::strcmp(key, "everyone_ignore") == 0) g_everyoneIgnore = value != 0;
+        else if (std::strcmp(key, "noclip") == 0) g_noclip = value != 0;
+        else if (std::strcmp(key, "run_speed") == 0) g_runSpeedIndex = value;
+        else if (std::strcmp(key, "super_jump") == 0) g_superJump = value != 0;
+        else if (std::strcmp(key, "jump_height") == 0) g_jumpHeightIndex = value;
+        else if (std::strcmp(key, "power") == 0) g_powerIndex = value;
+        else if (std::strcmp(key, "top_speed") == 0) g_topSpeedIndex = value;
+        else if (std::strcmp(key, "brake") == 0) g_brakeIndex = value;
+        else if (std::strcmp(key, "grip") == 0) g_gripIndex = value;
+        else if (std::strcmp(key, "brake_force") == 0) g_brakeForceIndex = value;
+        else if (std::strcmp(key, "mass") == 0) g_massIndex = value;
+        else if (std::strcmp(key, "speed_cap") == 0) g_speedCapIndex = value;
+        else if (std::strcmp(key, "steering") == 0) g_steerIndex = value;
+        else if (std::strcmp(key, "paint_primary") == 0) g_paintPrimaryIndex = value;
+        else if (std::strcmp(key, "paint_secondary") == 0) g_paintSecondaryIndex = value;
+        else if (std::strcmp(key, "nitrous") == 0) g_nitrous = value != 0;
+        else if (std::strcmp(key, "siren") == 0) g_siren = value != 0;
+        else if (std::strcmp(key, "infinite_fuel") == 0) g_infiniteFuel = value != 0;
+        else if (std::strcmp(key, "speedo") == 0) g_showSpeedo = value != 0;
+        else if (std::strcmp(key, "vjump_height") == 0) g_vjumpHeightIndex = value;
+        else if (std::strcmp(key, "vehicle_god") == 0) g_vehicleGod = value != 0;
+        else if (std::strcmp(key, "auto_repair") == 0) g_autoRepair = value != 0;
+        else if (std::strcmp(key, "always_clean") == 0) g_alwaysClean = value != 0;
+        else if (std::strcmp(key, "spawn_inside") == 0) g_spawnInside = value != 0;
+        else if (std::strcmp(key, "spawn_despawn_prev") == 0) g_spawnDespawnPrev = value != 0;
+        else if (std::strcmp(key, "spawn_unlock") == 0) g_spawnUnlock = value != 0;
+        else if (std::strcmp(key, "spawn_no_tracker") == 0) g_spawnNoTracker = value != 0;
+        else if (std::strcmp(key, "freeze_time") == 0) g_freezeTime = value != 0;
+        else if (std::strcmp(key, "slow_motion") == 0) g_slowMotion = value != 0;
+        else if (std::strcmp(key, "no_random_police") == 0) g_noRandomPolice = value != 0;
+        else if (std::strcmp(key, "weather") == 0) g_weatherIndex = value;
+        else if (std::strcmp(key, "time") == 0) g_timeIndex = value;
+        else if (std::strcmp(key, "vehicle") == 0) g_vehicleIndex = value;
+        else if (std::strcmp(key, "vehicle_class") == 0) g_vehicleClassIndex = value;
+        else if (std::strcmp(key, "ui_x") == 0) g_uiOffX = static_cast<float>(value) / 1000.0f;
+        else if (std::strcmp(key, "ui_y") == 0) g_uiOffY = static_cast<float>(value) / 1000.0f;
+        else if (std::strcmp(key, "ui_size") == 0) g_uiSizeIndex = value;
+        else if (std::strcmp(key, "ui_theme") == 0) g_uiThemeIndex = value;
+        else if (std::strcmp(key, "focus") == 0) g_focus = value != 0;
+        else if (std::strcmp(key, "gravity") == 0) g_gravityIndex = value;
+        else if (std::strcmp(key, "traffic") == 0) g_trafficIndex = value;
+        else if (std::strcmp(key, "peds") == 0) g_pedsIndex = value;
+        else if (std::strcmp(key, "speed_unit") == 0) g_speedUnitIndex = value;
+        else if (std::strcmp(key, "jump_forward") == 0) g_jumpForward = value != 0;
+        else if (std::strcmp(key, "explosive_landing") == 0) g_explosiveLanding = value != 0;
+        else if (std::strcmp(key, "auto_speed") == 0) g_autoSpeedIndex = value;
+        else if (std::strcmp(key, "saved_pos") == 0) g_hasSavedPos = value != 0;
+        else if (std::strcmp(key, "saved_x") == 0) g_savedPosX = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "saved_y") == 0) g_savedPosY = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "saved_z") == 0) g_savedPosZ = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "money_amount") == 0) g_moneyIndex = value;
+    }
+    std::fclose(f);
+    if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
+    if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
+    if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
+    if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
+    if (g_wantedLevel < 0 || g_wantedLevel >= kStarCount) g_wantedLevel = 0;
+    if (g_runSpeedIndex < 0 || g_runSpeedIndex >= kRunCount) g_runSpeedIndex = 0;
+    if (g_jumpHeightIndex < 0 || g_jumpHeightIndex >= kJumpCount) g_jumpHeightIndex = 0;
+    if (g_powerIndex < 0 || g_powerIndex >= kPowerCount) g_powerIndex = 0;
+    if (g_topSpeedIndex < 0 || g_topSpeedIndex >= kTopCount) g_topSpeedIndex = 0;
+    if (g_brakeIndex < 0 || g_brakeIndex >= kBrakeCount) g_brakeIndex = 0;
+    if (g_gripIndex < 0 || g_gripIndex >= kGripCount) g_gripIndex = 0;
+    if (g_brakeForceIndex < 0 || g_brakeForceIndex >= kBrakeForceCount) g_brakeForceIndex = 0;
+    if (g_massIndex < 0 || g_massIndex >= kMassCount) g_massIndex = 0;
+    if (g_speedCapIndex < 0 || g_speedCapIndex >= kSpeedCapCount) g_speedCapIndex = 0;
+    if (g_steerIndex < 0 || g_steerIndex >= kSteerCount) g_steerIndex = 0;
+    if (g_paintPrimaryIndex < 0 || g_paintPrimaryIndex >= kPaintCount) g_paintPrimaryIndex = 0;
+    if (g_paintSecondaryIndex < 0 || g_paintSecondaryIndex >= kPaintCount) g_paintSecondaryIndex = 0;
+    if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
+    if (g_uiSizeIndex < 0 || g_uiSizeIndex >= kUiSizeCount) g_uiSizeIndex = 1;
+    if (g_uiThemeIndex < 0 || g_uiThemeIndex >= kUiThemeCount) g_uiThemeIndex = 0;
+    if (g_uiOffX < -0.30f) g_uiOffX = -0.30f;
+    if (g_uiOffX > 0.30f) g_uiOffX = 0.30f;
+    if (g_uiOffY < -0.30f) g_uiOffY = -0.30f;
+    if (g_uiOffY > 0.30f) g_uiOffY = 0.30f;
+    if (g_vjumpHeightIndex < 0 || g_vjumpHeightIndex >= kVJumpCount) g_vjumpHeightIndex = 2;
+    if (g_gravityIndex < 0 || g_gravityIndex >= kGravityCount) g_gravityIndex = 0;
+    if (g_trafficIndex < 0 || g_trafficIndex >= kDensityCount) g_trafficIndex = 4;
+    if (g_pedsIndex < 0 || g_pedsIndex >= kDensityCount) g_pedsIndex = 4;
+    if (g_speedUnitIndex < 0 || g_speedUnitIndex >= kSpeedUnitCount) g_speedUnitIndex = 0;
+    if (g_autoSpeedIndex < 0 || g_autoSpeedIndex >= kAutoSpeedCount) g_autoSpeedIndex = 1;
+}
+
+// ---- Actions --------------------------------------------------------------
+void actHeal() { setStatus(game::healPlayer() ? "Player healed." : "No player ped."); }
+
+void actCleanUp() { setStatus(game::clearPedMarks() ? "Blood and wetness cleaned." : "No player ped."); }
+
+void actClearWanted() { setStatus(game::clearWanted() ? "Wanted level cleared." : "No player ped."); }
+
+void actRepair() { setStatus(game::repairVehicle() ? "Vehicle repaired." : "You are not in a vehicle."); }
+
+void actBoost() { setStatus(game::boostVehicle() ? "Vehicle boosted." : "You are not in a vehicle."); }
+
+void actFlip() { setStatus(game::flipVehicle() ? "Vehicle flipped upright." : "You are not in a vehicle."); }
+
+void actFixTyres() { setStatus(game::fixTyres() ? "Tyres fixed." : "You are not in a vehicle."); }
+
+void actStop() { setStatus(game::stopVehicle() ? "Vehicle stopped." : "You are not in a vehicle."); }
+
+void actVJump() {
+    setStatus(game::vehicleJump(kVJumpVals[g_vjumpHeightIndex]) ? "Vehicle jumped." : "You are not in a vehicle.");
+}
+
+void actDeleteVehicle() {
+    setStatus(game::deleteVehicle() ? "Vehicle deleted." : "You are not in a vehicle.");
+}
+
+void actRemoveTracker() {
+    setStatus(game::removeTracker() ? "Tracker removed." : "No tracker found or no vehicle.");
+}
+
+void actMoney() {
+    setStatus(game::addMoney(50000) ? "Added $50,000 to wallet." : "Could not add money.");
+}
+
+void actAddMoney() {
+    char buf[96];
+    const bool ok = game::addMoney(kMoneyVals[g_moneyIndex]);
+    if (ok) std::snprintf(buf, sizeof(buf), "Added %s to wallet.", kMoneyNames[g_moneyIndex]);
+    else std::snprintf(buf, sizeof(buf), "Could not add money.");
+    setStatus(buf);
+}
+
+void actAddBank() {
+    const bool ok = game::addMoneyTo(VH_MONEY_CHECKING, kMoneyVals[g_moneyIndex]);
+    setStatus(ok ? "Added money to BuckMe checking." : "Could not add to BuckMe (account not open yet?).");
+}
+
+void actRemoveMoney() {
+    char buf[96];
+    const bool ok = game::addMoney(-kMoneyVals[g_moneyIndex]);
+    if (ok) std::snprintf(buf, sizeof(buf), "Removed %s from wallet.", kMoneyNames[g_moneyIndex]);
+    else std::snprintf(buf, sizeof(buf), "Not enough money in wallet.");
+    setStatus(buf);
+}
+
+void actRemoveBank() {
+    const bool ok = game::addMoneyTo(VH_MONEY_CHECKING, -kMoneyVals[g_moneyIndex]);
+    setStatus(ok ? "Removed money from BuckMe checking."
+                 : "Could not remove from BuckMe (taking out of the bank is not supported).");
+}
+
+void actStoryCash() {
+    setStatus(addStoryCash() ? "Cash cheat added $250,000." : "Could not run the cash cheat.");
+}
+
+void actRefillAmmo() {
+    char buf[96];
+    const int n = game::refillAmmo(game::playerPed());
+    if (n > 0) std::snprintf(buf, sizeof(buf), "Ammo refilled for %d weapon(s).", n);
+    else std::snprintf(buf, sizeof(buf), "No weapons with ammo found.");
+    setStatus(buf);
+}
+
+void actRefuel() { setStatus(game::refuelVehicle() ? "Vehicle refuelled." : "You are not in a vehicle."); }
+
+void actUnlock() {
+    setStatus(game::unlockVehicle() ? "Vehicle unlocked (no key needed)." : "You are not in a vehicle.");
+}
+
+void actAutoDrive() {
+    setStatus(game::autoDriveToWaypoint(kAutoSpeedVals[g_autoSpeedIndex]) ? "Auto Drive started."
+                                                                        : "Get in a car and set a waypoint.");
+}
+
+void actCruise() {
+    setStatus(game::autoDriveCruise(kAutoSpeedVals[g_autoSpeedIndex]) ? "Cruising around." : "You are not in a vehicle.");
+}
+
+void actStopDrive() { setStatus(game::stopAutoDrive() ? "Auto Drive stopped." : "No player."); }
+
+void actRefillFocus() {
+    setStatus(game::refillFocus() ? "Focus refilled." : "Focus is not available for this character.");
+}
+
+void actSavePos() {
+    Entity e = game::playerVehicle();
+    if (!game::exists(e)) e = game::playerPed();
+    if (!game::exists(e)) {
+        setStatus("No player.");
+        return;
+    }
+    const Vector3 p = game::coords(e);
+    g_savedPosX = p.x;
+    g_savedPosY = p.y;
+    g_savedPosZ = p.z;
+    g_hasSavedPos = true;
+    saveSettings();
+    setStatus("Position saved.");
+}
+
+void actGoSavedPos() {
+    if (!g_hasSavedPos) {
+        setStatus("No saved position yet.");
+        return;
+    }
+    const Vector3 p{g_savedPosX, g_savedPosY, g_savedPosZ, 0.0f};
+    setStatus(game::teleportToPos(p) ? "Teleported to saved position." : "No player.");
+}
+
+void moveUi(float dx, float dy) {
+    g_uiOffX += dx;
+    g_uiOffY += dy;
+    if (g_uiOffX < -0.30f) g_uiOffX = -0.30f;
+    if (g_uiOffX > 0.30f) g_uiOffX = 0.30f;
+    if (g_uiOffY < -0.30f) g_uiOffY = -0.30f;
+    if (g_uiOffY > 0.30f) g_uiOffY = 0.30f;
+    saveSettings();
+    setStatus("Menu moved.");
+}
+
+void actUiUp() { moveUi(0.0f, -0.02f); }
+void actUiDown() { moveUi(0.0f, 0.02f); }
+void actUiLeft() { moveUi(-0.02f, 0.0f); }
+void actUiRight() { moveUi(0.02f, 0.0f); }
+void actUiResetPos() {
+    g_uiOffX = 0.0f;
+    g_uiOffY = 0.0f;
+    saveSettings();
+    setStatus("Menu position reset.");
+}
+
+void noclipStart() {
+    Entity e = game::playerVehicle();
+    if (!game::exists(e)) e = game::playerPed();
+    if (!game::exists(e)) return;
+    g_noclipEnt = e;
+    g_noclipPos = game::coords(e);
+    game::setFreezePosition(e, true);
+    game::setEntityCollision(e, false);
+}
+
+void noclipStop() {
+    if (game::exists(g_noclipEnt)) {
+        game::setEntityCollision(g_noclipEnt, true);
+        game::setFreezePosition(g_noclipEnt, false);
+    }
+    g_noclipEnt = {};
+}
+
+void noclipTick(float dt) {
+    if (!g_noclip) return;
+    if (!game::exists(g_noclipEnt)) noclipStart();
+    if (!game::exists(g_noclipEnt)) return;
+    game::setFreezePosition(g_noclipEnt, true);
+    game::setEntityCollision(g_noclipEnt, false);
+    if (g_state.open) return;
+    const float deg = 0.01745329252f;
+    const Vector3 gr = game::camRot();
+    const float yaw = gr.z * deg, pitch = gr.x * deg;
+    float fwd = (keyIsDown('W') ? 1.0f : 0.0f) - (keyIsDown('S') ? 1.0f : 0.0f);
+    float side = (keyIsDown('D') ? 1.0f : 0.0f) - (keyIsDown('A') ? 1.0f : 0.0f);
+    float up = ((keyIsDown(VK_SPACE) || keyIsDown('E')) ? 1.0f : 0.0f) -
+               ((keyIsDown(VK_CONTROL) || keyIsDown('Q')) ? 1.0f : 0.0f);
+    const float mult = (keyIsDown(VK_SHIFT) ? 4.0f : 1.0f) * (keyIsDown(VK_MENU) ? 0.25f : 1.0f);
+    const float speed = 10.0f * mult * dt;
+    const float fx = -std::sin(yaw) * std::cos(pitch), fy = std::cos(yaw) * std::cos(pitch), fz = std::sin(pitch);
+    const float rx = std::cos(yaw), ry = std::sin(yaw);
+    g_noclipPos.x += (fx * fwd + rx * side) * speed;
+    g_noclipPos.y += (fy * fwd + ry * side) * speed;
+    g_noclipPos.z += (fz * fwd + up) * speed;
+    game::moveEntityCoords(g_noclipEnt, g_noclipPos);
+    game::setEntityHeading(g_noclipEnt, yaw);
+}
+
+void actArmour() {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    game::giveArmour(ped, 100);
+    setStatus("Armour given.");
+}
+
+void actLightning() {
+    game::lightningFlash();
+    setStatus("Lightning strike.");
+}
+
+void openUrl(const wchar_t* url) {
+    ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void actLinkLarp() {
+    openUrl(L"https://github.com/larp-more-better/larp-more-better");
+    setStatus("Opening Larp More Better on GitHub.");
+}
+
+void actLinkKerosene() {
+    openUrl(L"https://github.com/ACDevkit/Kerosene");
+    setStatus("Opening Kerosene on GitHub.");
+}
+
+void actLinkCraze() {
+    openUrl(L"https://www.1001fonts.com/craze-font.html");
+    setStatus("Opening Craze font page.");
+}
+
+void actLinkValty() {
+    openUrl(L"https://www.1001fonts.com/valty-demo-font.html");
+    setStatus("Opening Valty font page.");
+}
+
+void pruneMySpawns() {
+    for (size_t i = 0; i < g_mySpawns.size();) {
+        if (!game::exists(g_mySpawns[i])) {
+            g_mySpawns[i] = g_mySpawns.back();
+            g_mySpawns.pop_back();
+        } else {
+            ++i;
+        }
+    }
+    if (g_lastSpawn.valid() && !game::exists(g_lastSpawn)) g_lastSpawn = {};
+}
+
+// Deletes every vehicle this menu spawned, except the one the player sits in. Two passes with a frame between.
+void deleteOldSpawnsNow() {
+    pruneMySpawns();
+    for (size_t i = 0; i < g_mySpawns.size();) {
+        const Entity e = g_mySpawns[i];
+        if (!game::exists(e) || e == game::playerVehicle()) {
+            ++i;
+            continue;
+        }
+        Entity d = e;
+        if (game::deleteEntitySafe(d)) {
+            g_mySpawns[i] = g_mySpawns.back();
+            g_mySpawns.pop_back();
+        } else {
+            ++i;
+        }
+    }
+    WAIT(0);
+    for (size_t i = 0; i < g_mySpawns.size();) {
+        const Entity e = g_mySpawns[i];
+        if (!game::exists(e) || e == game::playerVehicle()) {
+            ++i;
+            continue;
+        }
+        Entity d = e;
+        if (game::deleteEntitySafe(d)) {
+            g_mySpawns[i] = g_mySpawns.back();
+            g_mySpawns.pop_back();
+        } else {
+            ++i;
+        }
+    }
+    pruneMySpawns();
+}
+
+void spawnModelNow(const char* model, const char* display) {
+    char buf[160];
+    pruneMySpawns();
+    {
+        char dbg[200];
+        std::snprintf(dbg, sizeof(dbg), "spawn %s: despawn_prev=%d last=%d exists=%d tracked=%d cur=%d", model,
+                      g_spawnDespawnPrev ? 1 : 0, g_lastSpawn.valid() ? 1 : 0,
+                      g_lastSpawn.valid() && game::exists(g_lastSpawn) ? 1 : 0, static_cast<int>(g_mySpawns.size()),
+                      game::playerVehicle().valid() ? 1 : 0);
+        appendLog(dbg);
+    }
+    // Despawn Previous: remove every earlier spawned car (not the one you sit in) before the new one is made.
+    if (g_spawnDespawnPrev) {
+        if (!game::isVehicleModelName(model)) {
+            setStatus("Not a vehicle model in this game build.");
+            return;
+        }
+        deleteOldSpawnsNow();
+    }
+    Entity veh{};
+    if (game::spawnVehicleModel(model, g_spawnInside, &veh)) {
+        if (g_spawnUnlock && veh.valid()) game::unlockVehicleEntity(veh);
+        if (g_spawnNoTracker && veh.valid()) game::removeTrackerFrom(veh);
+        // You sat in an old spawned car: remove it now that you are in the new one.
+        if (g_spawnDespawnPrev) deleteOldSpawnsNow();
+        if (veh.valid()) g_mySpawns.push_back(veh);
+        g_lastSpawn = veh;
+        std::snprintf(buf, sizeof(buf), "Spawned %s.", display);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Could not spawn %s.", display);
+    }
+    setStatus(buf);
+}
+
+void actDeleteLastSpawn() {
+    pruneMySpawns();
+    if (!g_lastSpawn.valid() || !game::exists(g_lastSpawn)) {
+        setStatus("No spawned vehicle to delete.");
+        return;
+    }
+    if (g_lastSpawn == game::playerVehicle()) {
+        setStatus("You are in the last spawned vehicle.");
+        return;
+    }
+    Entity d = g_lastSpawn;
+    const bool ok = game::deleteEntitySafe(d);
+    if (ok) g_lastSpawn = {};
+    pruneMySpawns();
+    setStatus(ok ? "Last spawned vehicle deleted." : "Could not delete the vehicle.");
+}
+
+void actDeleteAllSpawns() {
+    pruneMySpawns();
+    const int before = static_cast<int>(g_mySpawns.size());
+    deleteOldSpawnsNow();
+    const int after = static_cast<int>(g_mySpawns.size());
+    char dbuf[96];
+    std::snprintf(dbuf, sizeof(dbuf), "Deleted %d spawned vehicle(s).", before - after);
+    setStatus(dbuf);
+}
+
+void actSpawn() {
+    const VehClass& vc = currentVehicleClass();
+    if (g_vehicleIndex < 0 || g_vehicleIndex >= vc.count) g_vehicleIndex = 0;
+    spawnModelNow(vc.models[g_vehicleIndex], vc.names[g_vehicleIndex]);
+}
+
+void actSpawnByName() {
+    g_textMode = true;
+    setStatus("Type a model name, then press Enter.");
+}
+
+
+void actTeleport() { setStatus(game::teleportToWaypoint() ? "Teleported to waypoint." : "No active waypoint."); }
+
+void actNudge() { setStatus(game::nudgeUp(3.0f) ? "Moved up 3 m." : "No player."); }
+
+void actTeleportForward() {
+    setStatus(game::teleportForward() ? "Moved forward 6 m." : "No player.");
+}
+
+void actResetToggles() {
+    g_god = g_neverWanted = g_infiniteAmmo = g_noRagdoll = g_stamina = g_invisible = false;
+    g_policeIgnore = g_lockWanted = g_healthRegen = g_noEject = g_freezePlayer = false;
+    g_everyoneIgnore = false;
+    g_superJump = false;
+    game::resetSuperJump();
+    if (g_noclip) noclipStop();
+    g_noclip = false;
+    g_powerIndex = g_topSpeedIndex = g_brakeIndex = g_gripIndex = 0;
+    g_brakeForceIndex = g_massIndex = g_speedCapIndex = g_steerIndex = 0;
+    g_nitrous = false;
+    g_infiniteFuel = false;
+    g_showSpeedo = false;
+    g_focus = false;
+    g_gravityIndex = 0;
+    game::setGravityLevel(0);
+    game::gravityTick(game::playerPed(), 0, 0.0f);
+    g_noRandomPolice = false;
+    game::setRandomPolice(false);
+    g_trafficIndex = 4;
+    g_pedsIndex = 4;
+    g_speedUnitIndex = 0;
+    g_jumpForward = false;
+    g_explosiveLanding = false;
+    if (g_fuelVeh.valid() && game::exists(g_fuelVeh)) game::setFuelMinimum(g_fuelVeh, 0.0f);
+    g_fuelVeh = {};
+    if (g_siren) {
+        Entity sv = game::playerVehicle();
+        if (!game::exists(sv)) sv = g_sirenVeh;
+        if (game::exists(sv)) game::setSiren(sv, false);
+    }
+    g_siren = false;
+    g_sirenVeh = {};
+    g_vehicleGod = g_autoRepair = g_alwaysClean = g_freezeTime = g_slowMotion = false;
+    game::setClockPaused(false);
+    game::setTimeScale(1.0f);
+    Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        game::setEntityInvincible(ped, false);
+        game::setNeverWanted(ped, false);
+        game::setInfiniteAmmo(ped, false);
+        game::setNoRagdoll(ped, false);
+        game::setEntityVisible(ped, true);
+        game::setPoliceIgnore(ped, false);
+        game::setCanBeKnockedOff(ped, false);
+        game::setFreezePosition(ped, false);
+        game::setEveryoneIgnore(ped, false);
+    }
+    Entity veh = game::playerVehicle();
+    if (game::exists(veh)) game::setVehicleProtected(veh, false);
+    if (g_guardedVeh.valid() && game::exists(g_guardedVeh)) game::setVehicleProtected(g_guardedVeh, false);
+    g_guardedVeh = {};
+    saveSettings();
+    setStatus("All toggles reset.");
+}
+
+// ---- Menu model -----------------------------------------------------------
+void buildMenu() {
+    g_menu.clear();
+
+    MenuCategory player;
+    player.name = "PLAYER";
+    {
+        MenuPage page;
+        page.name = "MAIN";
+        page.items.push_back(MenuItem::makeToggle("God Mode", &g_god));
+        page.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
+        page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
+        page.items.push_back(MenuItem::makeToggle("No Ragdoll", &g_noRagdoll));
+        page.items.push_back(MenuItem::makeToggle("No Vehicle Ejection", &g_noEject));
+        page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
+        page.items.push_back(MenuItem::makeToggle("Fast Health Regen", &g_healthRegen));
+        page.items.push_back(MenuItem::makeToggle("Unlimited Focus", &g_focus));
+        page.items.push_back(MenuItem::makeAction("Refill Focus", actRefillFocus));
+        page.items.push_back(MenuItem::makeToggle("Invisible", &g_invisible));
+        page.items.push_back(MenuItem::makeToggle("Freeze Player", &g_freezePlayer));
+        page.items.push_back(MenuItem::makeAction("Heal Player", actHeal));
+        page.items.push_back(MenuItem::makeAction("Clean Up", actCleanUp));
+        page.items.push_back(MenuItem::makeAction("Armour Vest", actArmour));
+        player.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "BANK/CASH";
+        page.items.push_back(MenuItem::makeChoice("Money Amount", &g_moneyIndex, kMoneyNames, kMoneyCount));
+        page.items.push_back(MenuItem::makeAction("Add Money", actAddMoney));
+        page.items.push_back(MenuItem::makeAction("Remove Money", actRemoveMoney));
+        page.items.push_back(MenuItem::makeAction("Add to BuckMe", actAddBank));
+        page.items.push_back(MenuItem::makeAction("Remove from BuckMe", actRemoveBank));
+        page.items.push_back(MenuItem::makeAction("Cash Cheat +$250,000", actStoryCash));
+        player.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "WANTED";
+        page.items.push_back(MenuItem::makeToggle("Never Wanted", &g_neverWanted));
+        page.items.push_back(MenuItem::makeToggle("Police Ignore You", &g_policeIgnore));
+        page.items.push_back(MenuItem::makeToggle("Lock Wanted Level", &g_lockWanted));
+        page.items.push_back(MenuItem::makeChoice("Wanted Level", &g_wantedLevel, kStarNames, kStarCount));
+        page.items.push_back(MenuItem::makeAction("Clear Wanted", actClearWanted));
+        page.items.push_back(MenuItem::makeToggle("Everyone Ignores You", &g_everyoneIgnore));
+        player.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "MOVEMENT";
+        page.items.push_back(MenuItem::makeToggle("Noclip", &g_noclip));
+        page.items.push_back(MenuItem::makeChoice("Run Speed", &g_runSpeedIndex, kRunNames, kRunCount));
+        page.items.push_back(MenuItem::makeToggle("Super Jump", &g_superJump));
+        page.items.push_back(MenuItem::makeChoice("Jump Height", &g_jumpHeightIndex, kJumpNames, kJumpCount));
+        page.items.push_back(MenuItem::makeToggle("Jump Forward (45 deg)", &g_jumpForward));
+        page.items.push_back(MenuItem::makeToggle("Explosive Landing", &g_explosiveLanding));
+        player.pages.push_back(page);
+    }
+    g_menu.push_back(player);
+
+    MenuCategory vehicle;
+    vehicle.name = "VEHICLE";
+    {
+        MenuPage page;
+        page.name = "MAIN";
+        page.items.push_back(MenuItem::makeToggle("Vehicle God Mode", &g_vehicleGod));
+        page.items.push_back(MenuItem::makeToggle("Auto Repair", &g_autoRepair));
+        page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
+        page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
+        page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
+        page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
+        page.items.push_back(MenuItem::makeAction("Delete Vehicle", actDeleteVehicle));
+        page.items.push_back(MenuItem::makeAction("Remove Tracker", actRemoveTracker));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "SPAWN";
+        page.items.push_back(MenuItem::makeToggle("Spawn in Vehicle", &g_spawnInside));
+        page.items.push_back(MenuItem::makeToggle("Despawn Previous Spawn", &g_spawnDespawnPrev));
+        page.items.push_back(MenuItem::makeToggle("Auto Unlock Spawned", &g_spawnUnlock));
+        page.items.push_back(MenuItem::makeToggle("No Tracker on Spawn", &g_spawnNoTracker));
+        page.items.push_back(MenuItem::makeChoice("Car Class", &g_vehicleClassIndex, kVehicleClassNames, kVehicleClassCount));
+        page.items.push_back(MenuItem::makeDynamicChoice("Car", &g_vehicleIndex, vehicleOptions));
+        page.items.push_back(MenuItem::makeAction("Spawn by Model Name", actSpawnByName));
+        page.items.push_back(MenuItem::makeAction("Delete Last Spawned", actDeleteLastSpawn));
+        page.items.push_back(MenuItem::makeAction("Delete All Spawned", actDeleteAllSpawns));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "HANDLING";
+        page.items.push_back(MenuItem::makeChoice("Engine Power", &g_powerIndex, kPowerNames, kPowerCount));
+        page.items.push_back(MenuItem::makeChoice("Top Speed", &g_topSpeedIndex, kTopNames, kTopCount));
+        page.items.push_back(MenuItem::makeChoice("Brake Power", &g_brakeIndex, kBrakeNames, kBrakeCount));
+        page.items.push_back(MenuItem::makeChoice("Grip", &g_gripIndex, kGripNames, kGripCount));
+        page.items.push_back(MenuItem::makeChoice("Brake Force", &g_brakeForceIndex, kBrakeForceNames, kBrakeForceCount));
+        page.items.push_back(MenuItem::makeChoice("Vehicle Mass", &g_massIndex, kMassNames, kMassCount));
+        page.items.push_back(MenuItem::makeChoice("Speed Cap", &g_speedCapIndex, kSpeedCapNames, kSpeedCapCount));
+        page.items.push_back(MenuItem::makeChoice("Steering", &g_steerIndex, kSteerNames, kSteerCount));
+        page.items.push_back(MenuItem::makeAction("Boost Forward", actBoost));
+        page.items.push_back(MenuItem::makeAction("Stop Vehicle", actStop));
+        page.items.push_back(MenuItem::makeAction("Vehicle Jump", actVJump));
+        page.items.push_back(MenuItem::makeChoice("Jump Height", &g_vjumpHeightIndex, kVJumpNames, kVJumpCount));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "MODS";
+        page.items.push_back(MenuItem::makeChoice("Paint Primary", &g_paintPrimaryIndex, kPaintNames, kPaintCount));
+        page.items.push_back(MenuItem::makeChoice("Paint Secondary", &g_paintSecondaryIndex, kPaintNames, kPaintCount));
+        page.items.push_back(MenuItem::makeToggle("Police Siren", &g_siren));
+        page.items.push_back(MenuItem::makeToggle("Unlimited Nitrous", &g_nitrous));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "FUEL & KEYS";
+        page.items.push_back(MenuItem::makeAction("Refuel", actRefuel));
+        page.items.push_back(MenuItem::makeToggle("Infinite Fuel", &g_infiniteFuel));
+        page.items.push_back(MenuItem::makeAction("Unlock (No Key)", actUnlock));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "DRIVE";
+        page.items.push_back(MenuItem::makeAction("Auto Drive to Waypoint", actAutoDrive));
+        page.items.push_back(MenuItem::makeAction("Cruise Around", actCruise));
+        page.items.push_back(MenuItem::makeAction("Stop Auto Drive", actStopDrive));
+        page.items.push_back(MenuItem::makeToggle("Speedometer", &g_showSpeedo));
+        page.items.push_back(MenuItem::makeChoice("Speed Units", &g_speedUnitIndex, kSpeedUnitNames, kSpeedUnitCount));
+        page.items.push_back(MenuItem::makeChoice("Auto Drive Speed", &g_autoSpeedIndex, kAutoSpeedNames, kAutoSpeedCount));
+        vehicle.pages.push_back(page);
+    }
+    g_menu.push_back(vehicle);
+
+    MenuCategory move;
+    move.name = "TELEPORT";
+    move.items.push_back(MenuItem::makeAction("Teleport to Waypoint", actTeleport));
+    move.items.push_back(MenuItem::makeAction("Move Up 3 m", actNudge));
+    move.items.push_back(MenuItem::makeAction("Move Forward 6 m", actTeleportForward));
+    move.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
+    move.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
+    g_menu.push_back(move);
+
+    MenuCategory world;
+    world.name = "WORLD";
+    world.items.push_back(MenuItem::makeChoice("Weather", &g_weatherIndex, kWeatherNames, kWeatherCount));
+    world.items.push_back(MenuItem::makeChoice("Time", &g_timeIndex, kTimeNames, kTimeCount));
+    world.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
+    world.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
+    world.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
+    world.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
+    world.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
+    world.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
+    world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
+    g_menu.push_back(world);
+
+    MenuCategory system;
+    system.name = "SYSTEM";
+    system.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
+    g_menu.push_back(system);
+
+    MenuCategory menuSettings;
+    menuSettings.name = "MENU";
+    menuSettings.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
+    menuSettings.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
+    menuSettings.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
+    menuSettings.items.push_back(MenuItem::makeAction("Move Right", actUiRight));
+    menuSettings.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
+    menuSettings.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
+    menuSettings.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
+    g_menu.push_back(menuSettings);
+
+    MenuCategory credits;
+    credits.name = "CREDITS";
+    credits.items.push_back(MenuItem::makeAction("Larp More Better", actLinkLarp));
+    credits.items.push_back(MenuItem::makeAction("Kerosene", actLinkKerosene));
+    credits.items.push_back(MenuItem::makeAction("Pian45 Studio (Craze font)", actLinkCraze));
+    credits.items.push_back(MenuItem::makeAction("Pandeka Foundry (Valty font)", actLinkValty));
+    g_menu.push_back(credits);
+}
+
+void onToggleChanged(const MenuItem& it, bool on) {
+    Entity ped = game::playerPed();
+    const bool hasPed = game::exists(ped);
+    if (it.toggle == &g_god) {
+        if (hasPed) game::setEntityInvincible(ped, on);
+        setStatus(on ? "God Mode on." : "God Mode off.");
+    } else if (it.toggle == &g_neverWanted) {
+        if (hasPed) game::setNeverWanted(ped, on);
+        setStatus(on ? "Never Wanted on." : "Never Wanted off.");
+    } else if (it.toggle == &g_infiniteAmmo) {
+        if (hasPed) game::setInfiniteAmmo(ped, on);
+        setStatus(on ? "Infinite Ammo on." : "Infinite Ammo off.");
+    } else if (it.toggle == &g_noRagdoll) {
+        if (hasPed) game::setNoRagdoll(ped, on);
+        setStatus(on ? "No Ragdoll on." : "No Ragdoll off.");
+    } else if (it.toggle == &g_stamina) {
+        if (hasPed && on) game::restoreStamina(ped);
+        setStatus(on ? "Unlimited Stamina on." : "Unlimited Stamina off.");
+    } else if (it.toggle == &g_invisible) {
+        if (hasPed) game::setEntityVisible(ped, !on);
+        setStatus(on ? "Invisible on." : "Invisible off.");
+    } else if (it.toggle == &g_policeIgnore) {
+        if (hasPed) game::setPoliceIgnore(ped, on);
+        setStatus(on ? "Police Ignore You on." : "Police Ignore You off.");
+    } else if (it.toggle == &g_lockWanted) {
+        if (on) game::setWantedLevel(ped, g_wantedLevel);
+        setStatus(on ? "Wanted level locked." : "Wanted level unlocked.");
+    } else if (it.toggle == &g_healthRegen) {
+        setStatus(on ? "Fast Health Regen on." : "Fast Health Regen off.");
+    } else if (it.toggle == &g_noEject) {
+        if (hasPed) game::setCanBeKnockedOff(ped, on);
+        setStatus(on ? "No Vehicle Ejection on." : "No Vehicle Ejection off.");
+    } else if (it.toggle == &g_freezePlayer) {
+        if (hasPed) game::setFreezePosition(ped, on);
+        setStatus(on ? "Player frozen." : "Player unfrozen.");
+    } else if (it.toggle == &g_everyoneIgnore) {
+        if (hasPed) game::setEveryoneIgnore(ped, on);
+        setStatus(on ? "Everyone Ignores You on." : "Everyone Ignores You off.");
+    } else if (it.toggle == &g_noclip) {
+        if (on) noclipStart();
+        else noclipStop();
+        setStatus(on ? "Noclip on. WASD move, Space/Ctrl up/down, Shift fast." : "Noclip off.");
+    } else if (it.toggle == &g_superJump) {
+        if (!on) game::resetSuperJump();
+        setStatus(on ? "Super Jump on." : "Super Jump off.");
+    } else if (it.toggle == &g_vehicleGod) {
+        Entity veh = game::playerVehicle();
+        if (on) {
+            if (game::exists(veh)) {
+                game::setVehicleProtected(veh, true);
+                g_guardedVeh = veh;
+            }
+        } else {
+            if (game::exists(veh)) game::setVehicleProtected(veh, false);
+            if (g_guardedVeh.valid() && game::exists(g_guardedVeh)) game::setVehicleProtected(g_guardedVeh, false);
+            g_guardedVeh = {};
+        }
+        setStatus(on ? "Vehicle God Mode on." : "Vehicle God Mode off.");
+    } else if (it.toggle == &g_spawnInside) {
+        setStatus(on ? "Spawn inside vehicle on." : "Spawn inside vehicle off.");
+    } else if (it.toggle == &g_spawnDespawnPrev) {
+        setStatus(on ? "Despawn previous spawn on." : "Despawn previous spawn off.");
+    } else if (it.toggle == &g_spawnUnlock) {
+        setStatus(on ? "Auto unlock spawned on." : "Auto unlock spawned off.");
+    } else if (it.toggle == &g_spawnNoTracker) {
+        setStatus(on ? "No tracker on spawn on." : "No tracker on spawn off.");
+    } else if (it.toggle == &g_autoRepair) {
+        setStatus(on ? "Auto Repair on." : "Auto Repair off.");
+    } else if (it.toggle == &g_alwaysClean) {
+        setStatus(on ? "Always Clean on." : "Always Clean off.");
+    } else if (it.toggle == &g_nitrous) {
+        setStatus(on ? "Unlimited Nitrous on." : "Unlimited Nitrous off.");
+    } else if (it.toggle == &g_siren) {
+        Entity veh = game::playerVehicle();
+        if (on) {
+            g_sirenVeh = veh;
+            if (game::exists(veh)) game::setSiren(veh, true);
+            setStatus("Police Siren on.");
+        } else {
+            if (game::exists(veh)) game::setSiren(veh, false);
+            if (game::exists(g_sirenVeh)) game::setSiren(g_sirenVeh, false);
+            g_sirenVeh = {};
+            setStatus("Police Siren off.");
+        }
+    } else if (it.toggle == &g_infiniteFuel) {
+        if (!on && g_fuelVeh.valid() && game::exists(g_fuelVeh)) game::setFuelMinimum(g_fuelVeh, 0.0f);
+        if (!on) g_fuelVeh = {};
+        setStatus(on ? "Infinite Fuel on." : "Infinite Fuel off.");
+    } else if (it.toggle == &g_showSpeedo) {
+        setStatus(on ? "Speedometer on." : "Speedometer off.");
+    } else if (it.toggle == &g_focus) {
+        if (on) game::refillFocus();
+        setStatus(on ? "Unlimited Focus on." : "Unlimited Focus off.");
+    } else if (it.toggle == &g_jumpForward) {
+        setStatus(on ? "Jump Forward on." : "Jump Forward off.");
+    } else if (it.toggle == &g_explosiveLanding) {
+        setStatus(on ? "Explosive Landing on." : "Explosive Landing off.");
+    } else if (it.toggle == &g_freezeTime) {
+        game::setClockPaused(on);
+        setStatus(on ? "Time frozen." : "Time running.");
+    } else if (it.toggle == &g_slowMotion) {
+        game::setTimeScale(on ? 0.3f : 1.0f);
+        setStatus(on ? "Slow motion on." : "Slow motion off.");
+    } else if (it.toggle == &g_noRandomPolice) {
+        game::setRandomPolice(on);
+        setStatus(on ? "No random police on." : "No random police off.");
+    }
+}
+
+void onChoiceChanged(const MenuItem& it) {
+    if (it.choice == &g_weatherIndex) {
+        const char* name = kWeatherNames[g_weatherIndex];
+        game::setWeather(name);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Weather: %s.", name);
+        setStatus(buf);
+    } else if (it.choice == &g_timeIndex) {
+        game::setClock(kTimeHours[g_timeIndex], 0);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Time: %s.", kTimeNames[g_timeIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_vehicleClassIndex) {
+        g_vehicleIndex = 0;
+        const VehClass& c = currentVehicleClass();
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Car class: %s (%d).", c.name, c.count);
+        setStatus(buf);
+    } else if (it.choice == &g_vehicleIndex) {
+        const VehClass& c = currentVehicleClass();
+        if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) g_vehicleIndex = 0;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Selected vehicle: %s.", c.names[g_vehicleIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_wantedLevel) {
+        Entity ped = game::playerPed();
+        game::setWantedLevel(ped, g_wantedLevel);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Wanted level: %d.", g_wantedLevel);
+        setStatus(buf);
+    } else if (it.choice == &g_paintPrimaryIndex) {
+        if (g_paintPrimaryIndex <= 0) setStatus("Paint Primary: Stock (no change).");
+        else {
+            const uint32_t rgb = kPaintRgb[g_paintPrimaryIndex];
+            bool ok = game::paintVehicle(1, rgb);
+            ok = game::paintVehicle(2, rgb) || ok;
+            ok = game::paintVehicle(3, rgb) || ok;
+            setStatus(ok ? "Primary paint changed." : "No vehicle.");
+        }
+    } else if (it.choice == &g_paintSecondaryIndex) {
+        if (g_paintSecondaryIndex <= 0) setStatus("Paint Secondary: Stock (no change).");
+        else {
+            const uint32_t rgb = kPaintRgb[g_paintSecondaryIndex];
+            bool ok = game::paintVehicle(2, rgb);
+            ok = game::paintVehicle(3, rgb) || ok;
+            setStatus(ok ? "Secondary paint changed." : "No vehicle.");
+        }
+    } else if (it.choice == &g_gravityIndex) {
+        const bool ok = game::setGravityLevel(g_gravityIndex);
+        char buf[96];
+        if (ok) std::snprintf(buf, sizeof(buf), "Gravity: %s.", kGravityNames[g_gravityIndex]);
+        else std::snprintf(buf, sizeof(buf), "Gravity native not found on this game build.");
+        setStatus(buf);
+    } else if (it.choice == &g_trafficIndex || it.choice == &g_pedsIndex) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%s: %s.", it.name,
+                      kDensityNames[it.choice == &g_trafficIndex ? g_trafficIndex : g_pedsIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_speedUnitIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Speed units: %s.", kSpeedUnitNames[g_speedUnitIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_autoSpeedIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Auto Drive speed: %s.", kAutoSpeedNames[g_autoSpeedIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_moneyIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Money amount: %s.", kMoneyNames[g_moneyIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_uiSizeIndex) {
+        char buf[128];
+        const int oc = it.optionCountNow();
+        std::snprintf(buf, sizeof(buf), "%s: %s", it.name, (oc > 0 && it.choice) ? it.optionAt(*it.choice % oc) : "");
+        setStatus(buf);
+    }
+}
+
+// ---- Input ----------------------------------------------------------------
+// Pad bits (XINPUT_GAMEPAD_*).
+constexpr uint16_t PAD_DPAD_UP = 0x0001;
+constexpr uint16_t PAD_DPAD_DOWN = 0x0002;
+constexpr uint16_t PAD_DPAD_LEFT = 0x0004;
+constexpr uint16_t PAD_DPAD_RIGHT = 0x0008;
+constexpr uint16_t PAD_LB = 0x0100;
+constexpr uint16_t PAD_RB = 0x0200;
+constexpr uint16_t PAD_A = 0x1000;
+constexpr uint16_t PAD_B = 0x2000;
+constexpr short kStickDead = 16000;
+
+struct PadNav {
+    bool up = false, down = false, left = false, right = false;
+    bool a = false, b = false, combo = false;
+    ULONGLONG nextUp = 0, nextDown = 0, nextLeft = 0, nextRight = 0;
+};
+PadNav g_pad;
+
+void padDir(bool cur, bool& prev, ULONGLONG& next, uint32_t vk, ULONGLONG now) {
+    if (cur) {
+        if (!prev) {
+            pushKey(vk);
+            next = now + 380;
+        } else if (now >= next) {
+            pushKey(vk);
+            next = now + 120;
+        }
+    }
+    prev = cur;
+}
+
+void pollPad() {
+    VhPad pad{};
+    bool hidPad = false;
+    bool ok = getPadState(&pad) != 0;
+    if (!ok) {
+        hidPad = padhid::read(&pad);  // PlayStation pads read directly with HID
+        ok = hidPad;
+    }
+    g_padSeen = ok;
+    if (!g_padSeen) {
+        g_pad = PadNav{};
+        return;
+    }
+    const uint16_t b = pad.buttons;
+    const int kind = hidPad ? 2 : (getPadKind() == VH_PAD_PLAYSTATION ? 2 : 1);
+    if (b != 0 || std::abs(static_cast<int>(pad.thumbLX)) > kStickDead ||
+        std::abs(static_cast<int>(pad.thumbLY)) > kStickDead)
+        g_inputKind = kind;
+    const ULONGLONG now = GetTickCount64();
+    const bool combo = (b & PAD_LB) && (b & PAD_RB);
+    if (combo && !g_pad.combo) pushKey(VK_F2);  // LB + RB opens or closes the menu
+    g_pad.combo = combo;
+
+    if (!g_state.open) {
+        g_pad.up = g_pad.down = g_pad.left = g_pad.right = false;
+        g_pad.a = g_pad.b = false;
+        return;
+    }
+
+    const bool up = (b & PAD_DPAD_UP) || pad.thumbLY > kStickDead;
+    const bool down = (b & PAD_DPAD_DOWN) || pad.thumbLY < -kStickDead;
+    const bool left = (b & PAD_DPAD_LEFT) || pad.thumbLX < -kStickDead;
+    const bool right = (b & PAD_DPAD_RIGHT) || pad.thumbLX > kStickDead;
+    padDir(up, g_pad.up, g_pad.nextUp, VK_UP, now);
+    padDir(down, g_pad.down, g_pad.nextDown, VK_DOWN, now);
+    padDir(left, g_pad.left, g_pad.nextLeft, VK_LEFT, now);
+    padDir(right, g_pad.right, g_pad.nextRight, VK_RIGHT, now);
+
+    const bool a = (b & PAD_A) != 0;
+    const bool bp = (b & PAD_B) != 0;
+    if (a && !g_pad.a) pushKey(VK_RETURN);
+    if (bp && !g_pad.b) pushKey(VK_BACK);
+    g_pad.a = a;
+    g_pad.b = bp;
+}
+
+void useItem(MenuItem& it, int adjust) {
+    if (it.kind == MenuItem::Kind::Toggle) {
+        if (adjust != 0 || !it.toggle) return;
+        *it.toggle = !*it.toggle;
+        onToggleChanged(it, *it.toggle);
+        saveSettings();
+    } else if (it.kind == MenuItem::Kind::Choice) {
+        if (!it.choice) return;
+        const int oc = it.optionCountNow();
+        if (oc <= 0) return;
+        if (adjust == 0 && it.choice == &g_vehicleIndex) {
+            actSpawn();  // Enter / A on Car spawns the shown car
+            return;
+        }
+        *it.choice = (*it.choice + (adjust < 0 ? oc - 1 : 1)) % oc;
+        onChoiceChanged(it);
+        saveSettings();
+    } else if (adjust == 0 && it.action) {
+        it.action();
+    }
+}
+
+void processKeys() {
+    uint32_t vk = 0;
+    while (popKey(vk)) {
+        if (vk == VK_F2) {
+            g_state.open = !g_state.open;
+            g_textMode = false;
+            if (g_state.open) {
+                g_state.page = 0;
+                setStatus("Project Unknown ready.");
+            }
+            continue;
+        }
+        if (!g_state.open) continue;
+        if (g_textMode) {
+            if (vk == VK_ESCAPE) {
+                g_textMode = false;
+                setStatus("Name entry cancelled.");
+                continue;
+            }
+            if (vk == VK_BACK) {
+                if (g_textLen > 0) g_textBuf[--g_textLen] = '\0';
+                else {
+                    g_textMode = false;
+                    setStatus("Name entry cancelled.");
+                }
+                continue;
+            }
+            if (vk == VK_RETURN) {
+                if (g_textLen > 0) {
+                    g_textMode = false;
+                    char typed[64];
+                    std::snprintf(typed, sizeof(typed), "%s", g_textBuf);
+                    spawnModelNow(typed, typed);
+                }
+                continue;
+            }
+            char c = 0;
+            if (vk >= 'A' && vk <= 'Z') c = static_cast<char>(vk - 'A' + 'a');
+            else if (vk >= '0' && vk <= '9') c = static_cast<char>(vk);
+            else if (vk == '_') c = '_';
+            if (c && g_textLen < 47) {
+                g_textBuf[g_textLen++] = c;
+                g_textBuf[g_textLen] = '\0';
+            }
+            continue;
+        }
+        if (vk == VK_ESCAPE) {
+            g_state.open = false;
+            continue;
+        }
+        if (vk == VK_BACK) {
+            if (g_state.page == 2) {
+                const int c = g_state.cat;
+                g_state.page = (c >= 0 && c < static_cast<int>(g_menu.size()) && !g_menu[c].pages.empty()) ? 1 : 0;
+            } else if (g_state.page == 1) {
+                g_state.page = 0;
+            } else {
+                g_state.open = false;
+            }
+            continue;
+        }
+        const int n = static_cast<int>(g_menu.size());
+        const bool goDown = (vk == VK_DOWN || vk == 'S');
+        const bool goUp = (vk == VK_UP || vk == 'W');
+        if (g_state.page == 0) {
+            if (n <= 0) continue;
+            if (goUp || goDown) {
+                g_state.cat = (g_state.cat + (goDown ? 1 : n - 1)) % n;
+                continue;
+            }
+            if (vk == VK_RETURN || vk == VK_RIGHT || vk == 'D') {
+                if (g_state.cat < 0 || g_state.cat >= n) g_state.cat = 0;
+                const MenuCategory& cat = g_menu[g_state.cat];
+                if (!cat.pages.empty()) {
+                    g_state.page = 1;
+                    int& sub = g_state.subSel[g_state.cat];
+                    if (sub < 0 || sub >= static_cast<int>(cat.pages.size())) sub = 0;
+                } else {
+                    g_state.page = 2;
+                    const int count = static_cast<int>(cat.items.size());
+                    if (count > 0 && g_state.item[g_state.cat] >= count) g_state.item[g_state.cat] = count - 1;
+                }
+            }
+            continue;
+        }
+        if (g_state.cat < 0 || g_state.cat >= n) {
+            g_state.page = 0;
+            continue;
+        }
+        MenuCategory& cat = g_menu[g_state.cat];
+        if (g_state.page == 1) {
+            if (cat.pages.empty()) {
+                g_state.page = 2;
+                continue;
+            }
+            const int pc = static_cast<int>(cat.pages.size());
+            int& sub = g_state.subSel[g_state.cat];
+            if (sub < 0 || sub >= pc) sub = 0;
+            if (goUp || goDown) {
+                sub = (sub + (goDown ? 1 : pc - 1)) % pc;
+                continue;
+            }
+            if (vk == VK_LEFT || vk == 'A') {
+                g_state.page = 0;
+                continue;
+            }
+            if (vk == VK_RETURN || vk == VK_RIGHT || vk == 'D') {
+                g_state.page = 2;
+                const int count = static_cast<int>(cat.pages[sub].items.size());
+                if (count > 0 && g_state.subItem[g_state.cat][sub] >= count)
+                    g_state.subItem[g_state.cat][sub] = count - 1;
+            }
+            continue;
+        }
+        // Items page.
+        std::vector<MenuItem>* items = nullptr;
+        int* sel = nullptr;
+        if (!cat.pages.empty()) {
+            int& sub = g_state.subSel[g_state.cat];
+            if (sub < 0 || sub >= static_cast<int>(cat.pages.size())) sub = 0;
+            items = &cat.pages[sub].items;
+            sel = &g_state.subItem[g_state.cat][sub];
+        } else {
+            items = &cat.items;
+            sel = &g_state.item[g_state.cat];
+        }
+        const int count = static_cast<int>(items->size());
+        if (count <= 0) continue;
+        if (*sel < 0 || *sel >= count) *sel = 0;
+        if (goUp || goDown) {
+            *sel = (*sel + (goDown ? 1 : count - 1)) % count;
+            continue;
+        }
+        const bool goRight = (vk == VK_RIGHT || vk == 'D');
+        const bool goLeft = (vk == VK_LEFT || vk == 'A');
+        if (goLeft || goRight) {
+            useItem((*items)[*sel], goRight ? 1 : -1);
+            continue;
+        }
+        if (vk == VK_RETURN) useItem((*items)[*sel], 0);
+    }
+}
+
+// ---- Per-frame game state -------------------------------------------------
+void tickApply() {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        g_lastPed = {};
+        return;
+    }
+    if (g_god) game::setEntityInvincible(ped, true);
+    if (g_neverWanted) game::holdNeverWanted(ped);
+    if (g_infiniteAmmo && ped != g_lastPed) game::setInfiniteAmmo(ped, true);
+    if (g_noRagdoll) game::setNoRagdoll(ped, true);
+    if (g_stamina) game::restoreStamina(ped);
+    if (g_invisible) game::setEntityVisible(ped, false);
+    if (g_policeIgnore) game::setPoliceIgnore(ped, true);
+    if (g_noEject) game::setCanBeKnockedOff(ped, true);
+    if (g_freezePlayer) game::setFreezePosition(ped, true);
+    static ULONGLONG prevFrame = 0;
+    const ULONGLONG frameNow = GetTickCount64();
+    float dt = prevFrame ? static_cast<float>(frameNow - prevFrame) / 1000.0f : 0.0f;
+    prevFrame = frameNow;
+    if (dt > 0.1f) dt = 0.1f;
+    if (g_everyoneIgnore) {
+        game::setEveryoneIgnore(ped, true);
+        game::blockReactions();
+    }
+    noclipTick(dt);
+    if (!g_noclip) {
+        if (g_runSpeedIndex > 0) game::runSpeedTick(ped, kRunVals[g_runSpeedIndex], dt);
+        if (g_superJump) game::superJumpTick(ped, kJumpVals[g_jumpHeightIndex], g_jumpForward, g_explosiveLanding);
+    }
+    Entity tuneVeh = game::playerVehicle();
+    g_speedMps = game::vehicleSpeed(tuneVeh);
+    if (g_trafficIndex != 4 || g_pedsIndex != 4) {
+        game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
+                           g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
+    }
+    if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);  // hold it every frame in case the game resets it
+    if (!g_superJump) game::gravityTick(ped, g_gravityIndex, dt);
+    const float powerInc = g_powerIndex > 0 ? kPowerVals[g_powerIndex] - 1.0f : 0.0f;
+    game::applyPerformance(tuneVeh, powerInc, kTopPct[g_topSpeedIndex]);
+    game::brakeTick(tuneVeh, g_brakeIndex);
+    game::applyHandling(tuneVeh, kGripVals[g_gripIndex], kBrakeForceVals[g_brakeForceIndex], kMassVals[g_massIndex],
+                        kSpeedCapVals[g_speedCapIndex], kSteerVals[g_steerIndex]);
+    game::nitrousTick(tuneVeh, g_nitrous);
+    if (g_siren && game::exists(tuneVeh)) {
+        g_sirenVeh = tuneVeh;
+        game::setSiren(tuneVeh, true);
+    }
+    static ULONGLONG nextSlowTick = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now >= nextSlowTick) {
+        nextSlowTick = now + 500;
+        if (g_healthRegen) {
+            const int hp = game::health(ped);
+            int maxHp = game::maxHealth(ped);
+            if (maxHp <= 0 || maxHp > 10000) maxHp = 200;
+            if (hp > 0 && hp < maxHp) {
+                const int step = maxHp / 26;
+                const int nextHp = hp + step > maxHp ? maxHp : hp + step;
+                game::setHealth(ped, nextHp);
+            }
+        }
+        if (g_lockWanted) game::setWantedLevel(ped, g_wantedLevel);
+        if (g_autoRepair && game::vehicleDamaged()) game::repairVehicle();
+        if (g_alwaysClean) game::cleanVehicle();
+        if (g_focus) game::refillFocus();
+        if (g_infiniteFuel) {
+            Entity fv = game::playerVehicle();
+            if (g_fuelVeh.valid() && (!game::exists(g_fuelVeh) || g_fuelVeh != fv)) {
+                game::setFuelMinimum(g_fuelVeh, 0.0f);
+                g_fuelVeh = {};
+            }
+            if (game::exists(fv)) {
+                game::setFuelMinimum(fv, 1.0f);
+                g_fuelVeh = fv;
+            }
+        } else if (g_fuelVeh.valid()) {
+            if (game::exists(g_fuelVeh)) game::setFuelMinimum(g_fuelVeh, 0.0f);
+            g_fuelVeh = {};
+        }
+    }
+    if (!g_vehicleGod && g_guardedVeh.valid()) {
+        if (game::exists(g_guardedVeh)) game::setVehicleProtected(g_guardedVeh, false);
+        g_guardedVeh = {};
+    }
+    if (g_vehicleGod) {
+        Entity veh = game::playerVehicle();
+        if (game::exists(veh)) {
+            if (g_guardedVeh.valid() && g_guardedVeh != veh && game::exists(g_guardedVeh))
+                game::setVehicleProtected(g_guardedVeh, false);
+            game::setVehicleProtected(veh, true);
+            g_guardedVeh = veh;
+        }
+    }
+    g_lastPed = ped;
+}
+
+void initOnce() {
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(g_module, path, MAX_PATH);
+    g_dataDir = path;
+    const size_t cut = g_dataDir.find_last_of(L"\\/");
+    g_dataDir = (cut == std::wstring::npos) ? L"" : g_dataDir.substr(0, cut + 1);
+    g_dataDir += L"Project Unknown\\";
+    CreateDirectoryW(g_dataDir.c_str(), nullptr);
+    g_settingsPath = g_dataDir + L"settings.ini";
+
+    loadSettings();
+    buildMenu();
+    ui::init(g_module);
+    inblock::init();
+    padhid::start();
+
+    // Apply saved state.
+    Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        if (g_god) game::setEntityInvincible(ped, true);
+        if (g_neverWanted) game::setNeverWanted(ped, true);
+        if (g_infiniteAmmo) game::setInfiniteAmmo(ped, true);
+        if (g_noRagdoll) game::setNoRagdoll(ped, true);
+        if (g_invisible) game::setEntityVisible(ped, false);
+        if (g_policeIgnore) game::setPoliceIgnore(ped, true);
+        if (g_noEject) game::setCanBeKnockedOff(ped, true);
+        if (g_freezePlayer) game::setFreezePosition(ped, true);
+        if (g_lockWanted) game::setWantedLevel(ped, g_wantedLevel);
+        if (g_everyoneIgnore) game::setEveryoneIgnore(ped, true);
+        if (g_noclip) noclipStart();
+    }
+    if (g_freezeTime) game::setClockPaused(true);
+    if (g_slowMotion) game::setTimeScale(0.3f);
+    if (g_noRandomPolice) game::setRandomPolice(true);
+    if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);
+
+    char msg[160];
+    std::snprintf(msg, sizeof(msg), "init: ped=%d playerPedHash=%d weather=%d vehicle=%d keyImports=%d",
+                  game::exists(ped) ? 1 : 0, static_cast<int>(nativeExists(0x6471F11FF69D8A77ULL)), g_weatherIndex,
+                  g_vehicleIndex, inblock::patchedCount());
+    appendLog(msg);
+}
+
+void scriptMain() {
+    initOnce();
+    while (true) {
+        pollPad();
+        processKeys();
+        tickApply();
+        // Keep the game from reading keyboard, pad navigation and mouse while open.
+        inblock::tick(g_state.open);
+        gi::tick(g_state.open);
+        if (g_state.open) {
+            blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV | VH_BLOCK_MOUSE);
+            holdGamePad(g_module, "Project Unknown", 0xFFFFu | VH_PADMASK_LT | VH_PADMASK_RT | VH_PADMASK_LEFT_STICK |
+                                                                   VH_PADMASK_RIGHT_STICK);
+        }
+        const float age = static_cast<float>(GetTickCount64() - g_statusTick) / 1000.0f;
+        ui::draw(g_menu, g_state, g_status, age, g_showSpeedo, g_speedMps, g_speedUnitIndex);
+        WAIT(0);
+    }
+}
+
+}  // namespace
+
+void logGame(const char* text) { appendLog(text); }
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = instance;
+        DisableThreadLibraryCalls(instance);
+        scriptRegister(instance, scriptMain);
+        keyboardHandlerRegister(onKey);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        keyboardHandlerUnregister(onKey);
+    }
+    return TRUE;
+}

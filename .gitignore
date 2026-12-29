@@ -1,0 +1,18 @@
+# Build intermediates (the built ProjectUnknown.asi is kept in unknown-menu/build)
+*.obj
+*.exp
+*.pdb
+*.ilk
+unknown-menu/build/cl.log
+
+# Local reference files from the workspace (not part of this project)
+/.cloud-attachments/
+/.freebuff/
+/src/
+/data/
+/examples/
+/include/
+/tools/
+/build/
+/build.bat
+/LICENSE

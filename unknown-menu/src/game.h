@@ -1,0 +1,95 @@
+// Project Unknown - game functions for GTA VI 1.0.2.1.
+#pragma once
+#include <cstdint>
+#include "main.h"
+
+namespace game {
+
+Entity playerPed();
+bool exists(Entity e);
+Entity playerVehicle();  // invalid Entity when the player is not in a vehicle
+Vector3 coords(Entity e);
+float heading(Entity e);
+
+void setEntityInvincible(Entity e, bool on);
+void setVehicleProtected(Entity veh, bool on);
+void setNoRagdoll(Entity ped, bool on);
+void restoreStamina(Entity ped);
+void setEntityVisible(Entity ped, bool visible);
+void giveArmour(Entity ped, int amount);
+int health(Entity e);
+int maxHealth(Entity e);
+void setHealth(Entity e, int hp);
+void setPoliceIgnore(Entity ped, bool on);
+void setFreezePosition(Entity e, bool on);
+void setCanBeKnockedOff(Entity ped, bool on);
+void setWantedLevel(Entity ped, int level);
+void setNeverWanted(Entity ped, bool on);
+void holdNeverWanted(Entity ped);
+void setInfiniteAmmo(Entity ped, bool on);
+int refillAmmo(Entity ped);
+bool healPlayer();
+bool clearPedMarks();
+bool clearWanted();
+
+bool repairVehicle();
+bool boostVehicle();
+bool flipVehicle();
+bool fixTyres();
+bool stopVehicle();
+bool vehicleJump(float height);
+bool vehicleDamaged();
+bool cleanVehicle();
+bool isVehicleModelName(const char* model);
+bool spawnVehicleModel(const char* model, bool spawnInside, Entity* outVeh);
+bool unlockVehicleEntity(Entity veh);
+bool removeTrackerFrom(Entity veh);
+bool deleteEntitySafe(Entity e);
+bool teleportToWaypoint();
+bool nudgeUp(float meters);
+
+void setWeather(const char* name);
+void setClock(int hour, int minute);
+void setClockPaused(bool paused);
+void setTimeScale(float scale);
+void lightningFlash();
+void setEveryoneIgnore(Entity ped, bool on);
+void blockReactions();
+
+// Batch: movement and vehicle tuning.
+Vector3 camRot();
+void setEntityCollision(Entity e, bool on);
+void moveEntityCoords(Entity e, Vector3 p);
+void setEntityHeading(Entity e, float h);
+void runSpeedTick(Entity ped, float mult, float dt);
+void superJumpTick(Entity ped, float height, bool forward, bool explosive);
+void resetSuperJump();
+bool deleteVehicle();
+void applyPerformance(Entity veh, float powerInc, int topPct);
+void brakeTick(Entity veh, int brakeMode);
+void applyHandling(Entity veh, float grip, float brakeForceMult, float massKg, float speedCapMs, float steeringMult);
+void setSiren(Entity veh, bool on);
+bool teleportForward();
+bool paintVehicle(int slot, uint32_t rgb);
+void nitrousTick(Entity veh, bool on);
+bool removeTracker();
+bool addMoney(int64_t amount);
+bool addMoneyTo(int which, int64_t amount);
+float vehicleSpeed(Entity veh);
+bool refuelVehicle();
+bool setFuelMinimum(Entity veh, float fraction);
+bool unlockVehicle();
+bool autoDriveToWaypoint(float speedMps);
+bool autoDriveCruise(float speedMps);
+bool stopAutoDrive();
+bool refillFocus();
+bool setGravityLevel(int level);
+void gravityTick(Entity ped, int level, float dt);
+void setRandomPolice(bool on);
+void applyDensity(float trafficMult, float pedMult);
+bool teleportToPos(Vector3 p);
+
+}  // namespace game
+
+// Writes a line to the menu log (defined in main.cpp).
+void logGame(const char* text);

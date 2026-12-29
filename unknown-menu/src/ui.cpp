@@ -1,0 +1,758 @@
+// Project Unknown - drawing code. Uses only the ViceHook overlay calls.
+// Coordinates are 0..1 of the window: x and width of the width, y and height
+// of the height. Colours are 0xRRGGBBAA.
+#include "menu.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <string>
+#include "main.h"
+
+extern float g_uiOffX;
+extern float g_uiOffY;
+extern int g_uiSizeIndex;
+extern int g_uiThemeIndex;
+extern int g_inputKind;
+extern bool g_textMode;
+extern char g_textBuf[64];
+extern int g_textLen;
+
+namespace ui {
+namespace {
+
+int g_font = 0;       // menu font (Valty Demo) from createFont, 0 = default
+int g_logoFont = 0;   // logo font (Craze) from createFont, 0 = default
+int g_bg = -1;        // menu background picture (background.png), -1 = none
+float g_aspect = 16.0f / 9.0f;
+
+// Dark grey background with an accent theme color.
+constexpr uint32_t C_PANEL = 0x121212F2;
+constexpr uint32_t C_HEADER = 0x171717FA;
+constexpr uint32_t C_ROW_SEL = 0x2A2A2AD0;
+constexpr uint32_t C_TEXT = 0xF2F2F2FF;
+constexpr uint32_t C_ITEM = 0xD2D2D2FF;
+constexpr uint32_t C_DIM = 0x9A9A9AFF;
+constexpr uint32_t C_MUTED = 0x5E5E5EFF;
+constexpr uint32_t C_LINE = 0x2E2E2EFF;
+
+struct Theme {
+    uint32_t accent;
+    uint32_t accentDim;
+};
+const Theme kThemes[] = {{0xE53935FF, 0x8E1F1CFF}, {0x2F7BFFFF, 0x1B3F8CFF}, {0x2ECC71FF, 0x176B3AFF},
+                         {0xA855F7FF, 0x5B2A8AFF}, {0xFF8A1FFF, 0x8A470DFF}, {0x22D3EEFF, 0x116B7AFF},
+                         {0xF2C14EFF, 0x8A6A1CFF}};
+constexpr int kThemeCount = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
+const float kScales[] = {0.88f, 1.0f, 1.10f, 1.22f};
+constexpr int kSizeCount = static_cast<int>(sizeof(kScales) / sizeof(kScales[0]));
+
+// Base layout at Medium size.
+constexpr float PX = 0.050f;
+constexpr float PY = 0.110f;
+constexpr float PW = 0.157f;
+constexpr float PH = 0.444f;
+// Inner opening of the ornate frame in background.png (628 x 1000):
+// the frame line is at x 52..576 and y 66..934.
+constexpr float FRAME_L = 0.0828f;
+constexpr float FRAME_R = 0.0828f;
+constexpr float FRAME_T = 0.0660f;
+constexpr float FRAME_B = 0.0660f;
+constexpr int MAX_ITEM_ROWS = 13;
+
+// Time based tweens so animations run at the same speed on any frame rate.
+struct Tween {
+    float from = 0.0f, cur = 0.0f, to = 0.0f;
+    ULONGLONG start = 0;
+    int dur = 0;
+};
+
+void snapTween(Tween& t, float v) {
+    t.from = t.cur = t.to = v;
+    t.start = 0;
+    t.dur = 0;
+}
+
+void setTween(Tween& t, float v, ULONGLONG now, int ms = 150) {
+    if (std::fabs(v - t.to) < 0.000001f) return;
+    t.from = t.cur;
+    t.to = v;
+    t.start = now;
+    t.dur = ms;
+}
+
+float stepTween(Tween& t, ULONGLONG now) {
+    if (t.dur <= 0) {
+        t.cur = t.to;
+        return t.cur;
+    }
+    float k = static_cast<float>(now - t.start) / static_cast<float>(t.dur);
+    if (k >= 1.0f) {
+        t.cur = t.to;
+        t.dur = 0;
+        return t.cur;
+    }
+    if (k < 0.0f) k = 0.0f;
+    const float inv = 1.0f - k;
+    const float e = 1.0f - inv * inv * inv;  // ease out cubic
+    t.cur = t.from + (t.to - t.from) * e;
+    return t.cur;
+}
+
+struct Anim {
+    Tween slide, open;
+    float selY = 0.0f;    // smooth highlight position (y units)
+    float row = 0.0f;     // smooth list cursor (row units)
+    float scroll = 0.0f;  // smooth scroll position (row units), same follow rate as row
+    ULONGLONG lastFrame = 0;
+    int scope = -1;
+    int depth = 0;
+    int dir = 1;
+    bool wasOpen = false;
+};
+Anim g_anim;
+
+std::string toUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), &out[0], n, nullptr, nullptr);
+    return out;
+}
+
+void text(const char* s, float x, float y, float size, uint32_t color, int align) {
+    drawTextFont(s, x, y, size, color, align, g_font);
+}
+
+void logoText(const char* s, float x, float y, float size, uint32_t color, int align) {
+    drawTextFont(s, x, y, size, color, align, g_logoFont);
+}
+
+// Shrinks the text size when the string is wider than maxW (fraction of width).
+float fitSizeFont(const char* s, float size, float maxW, int font) {
+    if (!s || !*s) return size;
+    const float w = getTextWidthFont(s, size, font);
+    if (w > maxW && w > 0.0f) size *= maxW / w;
+    return size;
+}
+
+float fitSize(const char* s, float size, float maxW) { return fitSizeFont(s, size, maxW, g_font); }
+
+void textFit(const char* s, float x, float y, float size, float maxW, uint32_t color, int align) {
+    text(s, x, y, fitSize(s, size, maxW), color, align);
+}
+
+void logoFit(const char* s, float x, float y, float size, float maxW, uint32_t color, int align) {
+    logoText(s, x, y, fitSizeFont(s, size, maxW, g_logoFont), color, align);
+}
+
+// ---- Footer button icons ---------------------------------------------------
+enum class IconType { Key, Up, Down, Left, Right, Dpad, FaceOk, FaceBack };
+struct IconSpec {
+    IconType type;
+    const char* label;
+};
+
+float textWidthMenu(const char* s, float size) { return getTextWidthFont(s, size, g_font); }
+
+float badgeWidthKey(const char* label, float S, float h, float ts) {
+    float w = textWidthMenu(label, ts) + 0.0050f * S;
+    const float minW = h / g_aspect;
+    if (w < minW) w = minW;
+    return w;
+}
+
+void badgeBox(float x, float y, float w, float h, uint32_t accent) {
+    drawRect(x, y, w, h, 0x1E1E1EE6);
+    const uint32_t edge = (accent & 0xFFFFFF00u) | 0xAA;
+    const float t = 0.0005f;
+    drawRect(x, y, w, t, edge);
+    drawRect(x, y + h - t, w, t, edge);
+    drawRect(x, y, t, h, edge);
+    drawRect(x + w - t, y, t, h, edge);
+}
+
+void drawCircle(float cx, float cy, float rx, float ry, uint32_t color) {
+    float pts[40];
+    for (int i = 0; i < 20; ++i) {
+        const float a = 6.2831853f * static_cast<float>(i) / 20.0f;
+        pts[i * 2] = cx + std::cos(a) * rx;
+        pts[i * 2 + 1] = cy + std::sin(a) * ry;
+    }
+    drawPoly(pts, 20, color);
+}
+
+void drawRing(float cx, float cy, float rx, float ry, float width, uint32_t color) {
+    for (int i = 0; i < 20; ++i) {
+        const float a0 = 6.2831853f * static_cast<float>(i) / 20.0f;
+        const float a1 = 6.2831853f * static_cast<float>(i + 1) / 20.0f;
+        drawLine(cx + std::cos(a0) * rx, cy + std::sin(a0) * ry, cx + std::cos(a1) * rx, cy + std::sin(a1) * ry,
+                 width, color);
+    }
+}
+
+float iconWidth(const IconSpec& ic, float S, float h, float ts) {
+    if (ic.type == IconType::Key) return badgeWidthKey(ic.label, S, h, ts);
+    return h / g_aspect;
+}
+
+float drawIcon(const IconSpec& ic, float x, float y, float S, float h, float ts, uint32_t accent, int inputKind) {
+    if (ic.type == IconType::Key) {
+        const float w = badgeWidthKey(ic.label, S, h, ts);
+        badgeBox(x, y, w, h, accent);
+        text(ic.label, x + w * 0.5f, y + (h - ts) * 0.5f - 0.0004f * S, ts, C_TEXT, 1);
+        return w;
+    }
+    const float w = h / g_aspect;
+    const float cx = x + w * 0.5f, cy = y + h * 0.5f;
+    if (ic.type == IconType::Up || ic.type == IconType::Down || ic.type == IconType::Left ||
+        ic.type == IconType::Right) {
+        badgeBox(x, y, w, h, accent);
+        const float ax = (h * 0.26f) / g_aspect, ay = h * 0.26f;
+        float tri[6];
+        if (ic.type == IconType::Up) {
+            tri[0] = cx; tri[1] = cy - ay; tri[2] = cx - ax; tri[3] = cy + ay; tri[4] = cx + ax; tri[5] = cy + ay;
+        } else if (ic.type == IconType::Down) {
+            tri[0] = cx; tri[1] = cy + ay; tri[2] = cx - ax; tri[3] = cy - ay; tri[4] = cx + ax; tri[5] = cy - ay;
+        } else if (ic.type == IconType::Left) {
+            const float axy = ax * g_aspect, ayy = ay * g_aspect;  // pixel-square in y units
+            tri[0] = cx - axy; tri[1] = cy; tri[2] = cx + axy; tri[3] = cy - ayy; tri[4] = cx + axy; tri[5] = cy + ayy;
+        } else {
+            const float axy = ax * g_aspect, ayy = ay * g_aspect;
+            tri[0] = cx + axy; tri[1] = cy; tri[2] = cx - axy; tri[3] = cy - ayy; tri[4] = cx - axy; tri[5] = cy + ayy;
+        }
+        drawPoly(tri, 3, C_TEXT);
+        return w;
+    }
+    if (ic.type == IconType::Dpad) {
+        badgeBox(x, y, w, h, accent);
+        const float armX = w * 0.32f, armY = h * 0.32f;
+        const float thX = w * 0.15f, thY = h * 0.15f;
+        drawRect(cx - armX, cy - thY * 0.5f, armX * 2.0f, thY, C_TEXT);
+        drawRect(cx - thX * 0.5f, cy - armY, thX, armY * 2.0f, C_TEXT);
+        return w;
+    }
+    if (inputKind == 1) {
+        // Xbox: A green, B red.
+        const bool ok = ic.type == IconType::FaceOk;
+        drawCircle(cx, cy, w * 0.46f, h * 0.46f, ok ? 0x4CAF50FF : 0xD94040FF);
+        const char* lbl = ok ? "A" : "B";
+        const float lts = h * 0.62f;
+        text(lbl, cx, y + (h - lts) * 0.5f - 0.0004f * S, lts, 0xFFFFFFFF, 1);
+        return w;
+    }
+    // PlayStation: cross (confirm), circle (back).
+    drawCircle(cx, cy, w * 0.46f, h * 0.46f, 0x222222F0);
+    drawRing(cx, cy, w * 0.46f, h * 0.46f, 0.0008f * S, (accent & 0xFFFFFF00u) | 0xCC);
+    const float rx = w * 0.20f, ry = h * 0.20f;
+    if (ic.type == IconType::FaceOk) {
+        drawLine(cx - rx, cy - ry, cx + rx, cy + ry, 0.0016f * S, 0xFFFFFFFF);
+        drawLine(cx - rx, cy + ry, cx + rx, cy - ry, 0.0016f * S, 0xFFFFFFFF);
+    } else {
+        drawRing(cx, cy, rx, ry, 0.0016f * S, 0xFFFFFFFF);
+    }
+    return w;
+}
+
+}  // namespace
+
+void init(void* module) {
+    const int sw = GetSystemMetrics(SM_CXSCREEN);
+    const int sh = GetSystemMetrics(SM_CYSCREEN);
+    if (sw > 0 && sh > 0) g_aspect = static_cast<float>(sw) / static_cast<float>(sh);
+
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(static_cast<HMODULE>(module), path, MAX_PATH);
+    std::wstring dir(path);
+    const size_t cut = dir.find_last_of(L"\\/");
+    dir = (cut == std::wstring::npos) ? L"" : dir.substr(0, cut + 1);
+    const std::wstring crazePath = dir + L"Project Unknown\\craze.ttf";
+    const std::string crazeUtf8 = toUtf8(crazePath);
+    g_logoFont = createFont(crazeUtf8.c_str(), 0, FALSE);
+    if (g_logoFont < 0) g_logoFont = createFont("Craze", 0, FALSE);
+    if (g_logoFont < 0) g_logoFont = 0;
+
+    const std::wstring valtyPath = dir + L"Project Unknown\\valty.otf";
+    const std::string valtyUtf8 = toUtf8(valtyPath);
+    g_font = createFont(valtyUtf8.c_str(), 0, FALSE);
+    if (g_font < 0) g_font = createFont("Valty DEMO", 0, FALSE);
+    if (g_font < 0) g_font = 0;
+
+    const std::wstring bgPath = dir + L"Project Unknown\\background.png";
+    const std::string bgUtf8 = toUtf8(bgPath);
+    g_bg = createTexture(bgUtf8.c_str());
+}
+
+void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
+          bool showSpeedo, float speedMps, int speedUnit) {
+    const ULONGLONG now = GetTickCount64();
+    float dt = g_anim.lastFrame ? static_cast<float>(now - g_anim.lastFrame) / 1000.0f : 0.016f;
+    g_anim.lastFrame = now;
+    if (dt > 0.05f) dt = 0.05f;
+    const float follow = 1.0f - std::exp(-dt * 20.0f);
+
+    int si = g_uiSizeIndex;
+    if (si < 0 || si >= kSizeCount) si = 1;
+    const float S = kScales[si];
+    int ti = g_uiThemeIndex;
+    if (ti < 0 || ti >= kThemeCount) ti = 0;
+    const uint32_t accent = kThemes[ti].accent;
+    const uint32_t accentDim = kThemes[ti].accentDim;
+
+    // Speedometer HUD: shown while driving, menu open or closed.
+    if (showSpeedo) {
+        static const char* const kUnitLabels[] = {"KM/H", "MPH", "M/S"};
+        static const float kUnitFactor[] = {3.6f, 2.2369363f, 1.0f};
+        int u = speedUnit;
+        if (u < 0 || u > 2) u = 0;
+        float v = speedMps * kUnitFactor[u];
+        if (v < 0.0f) v = 0.0f;
+        char sb[48];
+        std::snprintf(sb, sizeof(sb), "%.0f %s", v, kUnitLabels[u]);
+        text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
+    }
+
+    if (!st.open || cats.empty()) {
+        g_anim.wasOpen = false;
+        return;
+    }
+    if (st.cat < 0 || st.cat >= static_cast<int>(cats.size())) st.cat = 0;
+    if (st.page < 0 || st.page > 2) st.page = 0;
+
+    // Open animation: panel slides in from the left.
+    if (!g_anim.wasOpen) {
+        g_anim.wasOpen = true;
+        g_anim.scope = -1;
+        snapTween(g_anim.open, 0.0f);
+        setTween(g_anim.open, 1.0f, now, 180);
+    }
+    const float openCur = stepTween(g_anim.open, now);
+
+    const float px = PX + g_uiOffX + (1.0f - openCur) * -0.04f;
+    const float py = PY + g_uiOffY;
+    const float pw = PW * S;
+    const float ph = PH * S;
+
+    // Inner opening of the ornate frame.
+    const float gx = px + pw * FRAME_L;
+    const float gy = py + ph * FRAME_T;
+    const float gw = pw * (1.0f - FRAME_L - FRAME_R);
+    const float gh = ph * (1.0f - FRAME_T - FRAME_B);
+
+    const float rx = gx + 0.0050f * S;
+    const float rw = gw - 0.0100f * S;
+    const float titleY = gy + 0.0405f * S;
+    const float listTop = gy + 0.0535f * S;
+    const float footerTop = gy + gh - 0.0405f * S;
+    const float catRowH = 0.0370f * S;
+    const float itemRowH = 0.0222f * S;
+    const float catRowBox = catRowH - 0.0050f * S;
+    const float itemRowBox = itemRowH - 0.0032f * S;
+
+    // Panel: dark grey base, ornate frame picture blended in (slightly see-through).
+    drawRect(px, py, pw, ph, C_PANEL);
+    if (g_bg >= 0) {
+        drawImage(g_bg, px, py, pw, ph, 0.92f);
+        drawRect(px, py, pw, ph, 0x10101066);
+    }
+    // Theme glow and a thin line along the inside of the frame opening.
+    for (int i = 0; i < 6; ++i) {
+        const float band = static_cast<float>(i + 1) * 0.0008f * S;
+        const uint32_t alpha = static_cast<uint32_t>((6 - i) * 9);
+        const uint32_t col = (accent & 0xFFFFFF00u) | alpha;
+        drawRect(gx, gy, gw, band, col);
+        drawRect(gx, gy + gh - band, gw, band, col);
+        drawRect(gx, gy, band, gh, col);
+        drawRect(gx + gw - band, gy, band, gh, col);
+    }
+    const float ft = 0.0006f * S;
+    drawRect(gx, gy, gw, ft, accent);
+    drawRect(gx, gy + gh - ft, gw, ft, accent);
+    drawRect(gx, gy, ft, gh, accent);
+    drawRect(gx + gw - ft, gy, ft, gh, accent);
+
+    // Logo inside the opening: Craze font, theme color, credit line under it.
+    logoFit("PROJECT UNKNOWN", gx + gw * 0.5f, gy + 0.0045f * S, 0.0195f * S, gw - 0.014f * S, accent, 1);
+    logoFit("by whos_jono", gx + gw * 0.5f, gy + 0.0235f * S, 0.0100f * S, gw - 0.024f * S, accent, 1);
+
+    const MenuCategory& cat = cats[st.cat];
+    const bool hasPages = !cat.pages.empty();
+    int sub = hasPages ? st.subSel[st.cat] : 0;
+    if (hasPages) {
+        if (sub < 0 || sub >= static_cast<int>(cat.pages.size())) {
+            sub = 0;
+            st.subSel[st.cat] = 0;
+        }
+    }
+    // Scope = the list being viewed, not the selected row. The slide plays only when a new list opens,
+    // so moving the selection follows smoothly and does not bounce.
+    const int scope = st.page * 10000 + (st.page == 0 ? 0 : st.cat * 100 + (st.page == 2 ? sub : 0));
+    const bool scopeChanged = (g_anim.scope != scope);
+    if (scopeChanged) {
+        const int oldDepth = g_anim.depth;
+        g_anim.dir = (st.page >= oldDepth) ? 1 : -1;
+        g_anim.depth = st.page;
+        g_anim.scope = scope;
+        snapTween(g_anim.slide, 1.0f);
+        setTween(g_anim.slide, 0.0f, now, 180);
+    }
+    const float slideCur = stepTween(g_anim.slide, now);
+    const float dx = g_anim.dir * 0.012f * S * slideCur;
+    const float rxc = rx + dx;
+
+    if (st.page == 0) {
+        // Page 0: category list. CREDITS stays at the bottom.
+        text("CATEGORIES", rxc, titleY, 0.0112f * S, accent, 0);
+        const float creditsY = footerTop - catRowH - 0.0010f * S;
+        float targetY = listTop;
+        int rank = 0;
+        for (int i = 0; i < static_cast<int>(cats.size()); ++i) {
+            const bool isCredits = std::strcmp(cats[i].name, "CREDITS") == 0;
+            const float y = isCredits ? creditsY : listTop + rank * catRowH;
+            if (!isCredits) ++rank;
+            if (i == st.cat) {
+                targetY = y;
+                break;
+            }
+        }
+        if (scopeChanged) g_anim.selY = targetY;
+        g_anim.selY += (targetY - g_anim.selY) * follow;
+        if (std::fabs(targetY - g_anim.selY) < 0.0002f) g_anim.selY = targetY;
+        const float hlY = g_anim.selY;
+
+        drawRect(rxc, hlY, rw, catRowBox, C_ROW_SEL);
+        drawRect(rxc, hlY, 0.0020f * S, catRowBox, accent);
+
+        rank = 0;
+        for (int i = 0; i < static_cast<int>(cats.size()); ++i) {
+            const bool isCredits = std::strcmp(cats[i].name, "CREDITS") == 0;
+            const bool selected = (i == st.cat);
+            const float y = isCredits ? creditsY : listTop + rank * catRowH;
+            if (!isCredits) ++rank;
+            if (y + catRowBox > footerTop) break;
+            const float ty = y + (catRowBox - 0.0125f * S) * 0.5f - 0.0007f * S;
+            text(cats[i].name, rxc + 0.008f * S, ty, 0.0125f * S, selected ? C_TEXT : C_ITEM, 0);
+            char countBuf[32];
+            if (isCredits) std::snprintf(countBuf, sizeof(countBuf), ">");
+            else if (!cats[i].pages.empty()) std::snprintf(countBuf, sizeof(countBuf), "%d", static_cast<int>(cats[i].pages.size()));
+            else std::snprintf(countBuf, sizeof(countBuf), "%d", static_cast<int>(cats[i].items.size()));
+            text(countBuf, rxc + rw - 0.008f * S, ty + 0.0007f * S, 0.0100f * S, selected ? accent : C_MUTED, 2);
+        }
+    } else if (st.page == 1) {
+        // Page 1: sub-pages of the selected category.
+        char title[80];
+        std::snprintf(title, sizeof(title), "%s / PAGES", cat.name);
+        textFit(title, rxc, titleY, 0.0112f * S, rw, accent, 0);
+        drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+
+        int& sel = st.subSel[st.cat];
+        const int count = static_cast<int>(cat.pages.size());
+        if (sel < 0 || sel >= count) sel = 0;
+        int& scroll = st.scroll[st.cat];
+        if (count <= MAX_ITEM_ROWS) scroll = 0;
+        else {
+            if (sel < scroll) scroll = sel;
+            if (sel >= scroll + MAX_ITEM_ROWS) scroll = sel - MAX_ITEM_ROWS + 1;
+            const int maxScroll = count - MAX_ITEM_ROWS;
+            if (scroll > maxScroll) scroll = maxScroll;
+            if (scroll < 0) scroll = 0;
+        }
+        if (scopeChanged) {
+            g_anim.row = static_cast<float>(sel);
+            g_anim.scroll = static_cast<float>(scroll);
+        }
+        g_anim.row += (static_cast<float>(sel) - g_anim.row) * follow;
+        g_anim.scroll += (static_cast<float>(scroll) - g_anim.scroll) * follow;
+        if (std::fabs(static_cast<float>(sel) - g_anim.row) < 0.002f) g_anim.row = static_cast<float>(sel);
+        if (std::fabs(static_cast<float>(scroll) - g_anim.scroll) < 0.002f)
+            g_anim.scroll = static_cast<float>(scroll);
+        const float rowCur = g_anim.row;
+        const float scrollCur = g_anim.scroll;
+        const float listH = footerTop - listTop + 0.004f * S;
+        clipBegin(rx - 0.001f, listTop - 0.008f * S, rw + 0.002f, listH + 0.004f * S);
+        const float hlY = listTop + (rowCur - scrollCur) * itemRowH;
+        drawRect(rxc, hlY, rw, itemRowBox, C_ROW_SEL);
+        drawRect(rxc, hlY, 0.0020f * S, itemRowBox, accent);
+        const int first = std::max(0, static_cast<int>(std::floor(scrollCur)) - 1);
+        for (int idx = first; idx < count; ++idx) {
+            const float y = listTop + (static_cast<float>(idx) - scrollCur) * itemRowH;
+            if (y > footerTop + 0.004f * S) break;
+            if (y + itemRowBox < listTop - 0.008f * S) continue;
+            const bool selected = (idx == sel);
+            const float ty = y + (itemRowBox - 0.0118f * S) * 0.5f - 0.0004f * S;
+            text(cat.pages[idx].name, rxc + 0.008f * S, ty, 0.0118f * S, selected ? C_TEXT : C_ITEM, 0);
+            char countBuf[32];
+            std::snprintf(countBuf, sizeof(countBuf), "%d >", static_cast<int>(cat.pages[idx].items.size()));
+            text(countBuf, rxc + rw - 0.007f * S, ty + 0.0007f * S, 0.0096f * S, selected ? accent : C_MUTED, 2);
+        }
+        clipEnd();
+        if (count > MAX_ITEM_ROWS) {
+            if (scroll > 0) text("^", rxc + rw - 0.003f * S, listTop - 0.009f * S, 0.0084f * S, accentDim, 2);
+            if (scroll + MAX_ITEM_ROWS < count)
+                text("v", rxc + rw - 0.003f * S, listTop + MAX_ITEM_ROWS * itemRowH, 0.0084f * S, accentDim, 2);
+        }
+    } else {
+        // Page 2: items of the selected category (or sub-page).
+        if (std::strcmp(cat.name, "CREDITS") == 0) {
+            textFit("CREDITS", rxc, titleY, 0.0112f * S, rw, accent, 0);
+            drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+            static const char* const kUrls[] = {"https://github.com/larp-more-better/larp-more-better",
+                                                 "https://github.com/ACDevkit/Kerosene",
+                                                 "https://www.1001fonts.com/craze-font.html",
+                                                 "https://www.1001fonts.com/valty-demo-font.html"};
+            const int urlCount = static_cast<int>(sizeof(kUrls) / sizeof(kUrls[0]));
+            logoText("PROJECT UNKNOWN", rxc, listTop + 0.002f * S, 0.0135f * S, C_TEXT, 0);
+            logoText("by whos_jono", rxc, listTop + 0.016f * S, 0.0112f * S, accent, 0);
+            int& sel = st.item[st.cat];
+            const int count = static_cast<int>(cat.items.size());
+            if (sel < 0) sel = 0;
+            if (sel >= count) sel = count - 1;
+            const float rowH = 0.048f * S;
+            const float rowStep = 0.054f * S;
+            const float rowsY = listTop + 0.028f * S;
+            const float targetY = rowsY + (sel > 0 ? sel * rowStep : 0.0f);
+            if (scopeChanged) g_anim.selY = targetY;
+            g_anim.selY += (targetY - g_anim.selY) * follow;
+            if (std::fabs(targetY - g_anim.selY) < 0.0002f) g_anim.selY = targetY;
+            const float hlY = g_anim.selY;
+            drawRect(rxc, hlY, rw, rowH, C_ROW_SEL);
+            drawRect(rxc, hlY, 0.0020f * S, rowH, accent);
+
+            for (int i = 0; i < count && i < urlCount; ++i) {
+                const float y = rowsY + i * rowStep;
+                const bool selected = (i == sel);
+                textFit(cat.items[i].name, rxc + 0.007f * S, y + 0.0030f * S, 0.0104f * S, rw - 0.020f * S,
+                        selected ? C_TEXT : C_ITEM, 0);
+                const char* url = kUrls[i];
+                const float avail = rw - 0.022f * S;
+                const float size = fitSize(url, 0.0080f * S, avail);
+                text(url, rxc + 0.007f * S, y + 0.0180f * S, size, selected ? accent : C_DIM, 0);
+                text(">", rxc + rw - 0.007f * S, y + 0.0115f * S, 0.0104f * S, selected ? accent : C_MUTED, 2);
+            }
+            textFit("Select a name and press Enter / A to open the link.", rxc, listTop + 0.242f * S, 0.0074f * S,
+                    rw, C_MUTED, 0);
+        } else {
+            const std::vector<MenuItem>* items = nullptr;
+            int* selPtr = nullptr;
+            int* scrollPtr = nullptr;
+            char title[96];
+            if (hasPages) {
+                items = &cat.pages[sub].items;
+                selPtr = &st.subItem[st.cat][sub];
+                scrollPtr = &st.subScroll[st.cat][sub];
+                std::snprintf(title, sizeof(title), "%s / %s", cat.name, cat.pages[sub].name);
+            } else {
+                items = &cat.items;
+                selPtr = &st.item[st.cat];
+                scrollPtr = &st.scroll[st.cat];
+                std::snprintf(title, sizeof(title), "%s", cat.name);
+            }
+            textFit(title, rxc, titleY, 0.0112f * S, rw, accent, 0);
+            drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+
+            int& sel = *selPtr;
+            int& scroll = *scrollPtr;
+            const int count = static_cast<int>(items->size());
+            if (count <= 0) {
+                sel = 0;
+                scroll = 0;
+                text("No items", rxc + 0.007f * S, listTop + 0.009f * S, 0.0118f * S, C_MUTED, 0);
+            } else {
+                if (sel < 0) sel = 0;
+                if (sel >= count) sel = count - 1;
+                if (count <= MAX_ITEM_ROWS) {
+                    scroll = 0;
+                } else {
+                    if (sel < scroll) scroll = sel;
+                    if (sel >= scroll + MAX_ITEM_ROWS) scroll = sel - MAX_ITEM_ROWS + 1;
+                    const int maxScroll = count - MAX_ITEM_ROWS;
+                    if (scroll > maxScroll) scroll = maxScroll;
+                    if (scroll < 0) scroll = 0;
+                }
+                if (scopeChanged) {
+                    g_anim.row = static_cast<float>(sel);
+                    g_anim.scroll = static_cast<float>(scroll);
+                }
+                g_anim.row += (static_cast<float>(sel) - g_anim.row) * follow;
+                g_anim.scroll += (static_cast<float>(scroll) - g_anim.scroll) * follow;
+                if (std::fabs(static_cast<float>(sel) - g_anim.row) < 0.002f) g_anim.row = static_cast<float>(sel);
+                if (std::fabs(static_cast<float>(scroll) - g_anim.scroll) < 0.002f)
+                    g_anim.scroll = static_cast<float>(scroll);
+                const float rowCur = g_anim.row;
+                const float scrollCur = g_anim.scroll;
+                const float listH = footerTop - listTop + 0.004f * S;
+                clipBegin(rx - 0.001f, listTop - 0.008f * S, rw + 0.002f, listH + 0.004f * S);
+
+                const float hlY = listTop + (rowCur - scrollCur) * itemRowH;
+                drawRect(rxc, hlY, rw, itemRowBox, C_ROW_SEL);
+                drawRect(rxc, hlY, 0.0020f * S, itemRowBox, accent);
+
+                const int first = std::max(0, static_cast<int>(std::floor(scrollCur)) - 1);
+                for (int idx = first; idx < count; ++idx) {
+                    const float y = listTop + (static_cast<float>(idx) - scrollCur) * itemRowH;
+                    if (y > footerTop + 0.004f * S) break;
+                    if (y + itemRowBox < listTop - 0.008f * S) continue;
+                    const MenuItem& it = (*items)[idx];
+                    const bool selected = (idx == sel);
+                    const float ty = y + (itemRowBox - 0.0118f * S) * 0.5f - 0.0004f * S;
+                    text(it.name, rxc + 0.008f * S, ty, 0.0118f * S, selected ? C_TEXT : C_ITEM, 0);
+
+                    if (it.kind == MenuItem::Kind::Toggle) {
+                        const bool on = it.toggle && *it.toggle;
+                        const float tw = 0.0118f * S, th = 0.0070f * S, kw = 0.0050f * S;
+                        const float tx = rxc + rw - tw - 0.0045f * S;
+                        const float tyy = y + (itemRowBox - th) * 0.5f;
+                        drawRect(tx, tyy, tw, th, on ? accent : 0x3A3A3AFF);
+                        drawRect(on ? tx + tw - kw - 0.0011f * S : tx + 0.0011f * S, tyy + (th - kw) * 0.5f, kw, kw,
+                                 on ? 0xFFFFFFFF : 0x8A8A8AFF);
+                    } else if (it.kind == MenuItem::Kind::Choice) {
+                        const int optCount = it.optionCountNow();
+                        const int idxv = (it.choice && optCount > 0) ? (*it.choice % optCount) : 0;
+                        char buf[96];
+                        std::snprintf(buf, sizeof(buf), "< %s >", (it.choice && optCount > 0) ? it.optionAt(idxv) : "");
+                        const float avail = rw - 0.040f * S;
+                        const float size = fitSize(buf, 0.0103f * S, avail);
+                        text(buf, rxc + rw - 0.007f * S, ty + 0.0007f * S, size, selected ? C_TEXT : C_DIM, 2);
+                    } else {
+                        text(">", rxc + rw - 0.007f * S, ty + 0.0007f * S, 0.0103f * S, selected ? accent : C_MUTED, 2);
+                    }
+                }
+                clipEnd();
+
+                if (count > MAX_ITEM_ROWS) {
+                    if (scroll > 0)
+                        text("^", rxc + rw - 0.003f * S, listTop - 0.009f * S, 0.0084f * S, accentDim, 2);
+                    if (scroll + MAX_ITEM_ROWS < count)
+                        text("v", rxc + rw - 0.003f * S, listTop + MAX_ITEM_ROWS * itemRowH, 0.0084f * S,
+                             accentDim, 2);
+                }
+            }
+        }
+    }
+
+    // Footer: button icons for the active input (keyboard key caps or pad buttons).
+    drawRect(rx, footerTop, rw, 0.0007f * S, C_LINE);
+    const float bh = 0.0105f * S;
+    const float ts = 0.0078f * S;
+    const float gapChip = 0.0012f * S;
+    const float gapLabel = 0.0024f * S;
+    const float gapGroup = 0.0075f * S;
+    const float lineStep = 0.0130f * S;
+    const float line1Y = footerTop + 0.0048f * S;
+    float fx = rx;
+    float fy = line1Y;
+    const int inputKind = g_inputKind;
+    const bool isPad = (inputKind == 1 || inputKind == 2);
+
+    auto drawGroup = [&](std::initializer_list<IconSpec> icons, const char* label) {
+        float w = 0.0f;
+        int n = 0;
+        for (const IconSpec& ic : icons) {
+            w += iconWidth(ic, S, bh, ts);
+            ++n;
+        }
+        if (n > 1) w += static_cast<float>(n - 1) * gapChip;
+        if (n > 0) w += gapLabel;
+        w += textWidthMenu(label, ts);
+        if (fx + w > rx + rw && fy <= line1Y + 0.0005f) {
+            fx = rx;
+            fy += lineStep;
+        }
+        for (const IconSpec& ic : icons) {
+            fx += drawIcon(ic, fx, fy, S, bh, ts, accent, inputKind) + gapChip;
+        }
+        if (n > 0) fx += gapLabel - gapChip;
+        const float ty = fy + (bh - ts) * 0.5f - 0.0004f * S;
+        text(label, fx, ty, ts, C_DIM, 0);
+        fx += textWidthMenu(label, ts) + gapGroup;
+    };
+
+    const IconSpec up{IconType::Up, nullptr};
+    const IconSpec down{IconType::Down, nullptr};
+    const IconSpec left{IconType::Left, nullptr};
+    const IconSpec right{IconType::Right, nullptr};
+    const IconSpec dpad{IconType::Dpad, nullptr};
+    const IconSpec faceOk{IconType::FaceOk, nullptr};
+    const IconSpec faceBack{IconType::FaceBack, nullptr};
+    const IconSpec keyEnter{IconType::Key, "Enter"};
+    const IconSpec keyBksp{IconType::Key, "Bksp"};
+    const IconSpec keyF2{IconType::Key, "F2"};
+
+    if (!isPad) {
+        if (st.page == 0) {
+            drawGroup({up, down}, "Select");
+            drawGroup({keyEnter}, "Open");
+            drawGroup({keyF2}, "Close");
+        } else if (st.page == 1) {
+            drawGroup({up, down}, "Select");
+            drawGroup({keyEnter}, "Open");
+            drawGroup({keyBksp}, "Back");
+            drawGroup({keyF2}, "Close");
+        } else {
+            drawGroup({up, down}, "Select");
+            drawGroup({left, right}, "Change");
+            drawGroup({keyEnter}, "Use");
+            drawGroup({keyBksp}, "Back");
+            drawGroup({keyF2}, "Close");
+        }
+    } else {
+        if (st.page == 0) {
+            drawGroup({dpad}, "Select");
+            drawGroup({faceOk}, "Open");
+            drawGroup({faceBack}, "Close");
+        } else if (st.page == 1) {
+            drawGroup({dpad}, "Select");
+            drawGroup({faceOk}, "Open");
+            drawGroup({faceBack}, "Back");
+        } else {
+            drawGroup({dpad}, "Select / Change");
+            drawGroup({faceOk}, "Use");
+            drawGroup({faceBack}, "Back");
+        }
+    }
+
+    if (status && status[0] && statusAge < 4.0f) {
+        uint32_t alpha = 0xFF;
+        if (statusAge > 3.0f) {
+            const float k = (4.0f - statusAge);
+            alpha = static_cast<uint32_t>(k * 255.0f) & 0xFF;
+        }
+        textFit(status, rx, footerTop + 0.0295f * S, 0.0084f * S, rw * 0.62f,
+                (accent & 0xFFFFFF00u) | alpha, 0);
+    }
+    textFit("Project Unknown 0.9", rx + rw, footerTop + 0.0300f * S, 0.0068f * S, rw * 0.34f,
+            C_MUTED, 2);
+
+    // Model name entry popup (Spawn by Model Name).
+    if (g_textMode) {
+        const float bw = rw;
+        const float bh = 0.0560f * S;
+        const float bx = rx;
+        const float by = listTop + 0.0400f * S;
+        drawRect(bx, by, bw, bh, 0x181818F2);
+        const float ft = 0.0007f * S;
+        drawRect(bx, by, bw, ft, accent);
+        drawRect(bx, by + bh - ft, bw, ft, accent);
+        drawRect(bx, by, ft, bh, accent);
+        drawRect(bx + bw - ft, by, ft, bh, accent);
+        drawRect(bx, by, bw, bh, 0x0A0A0A88);
+        textFit("SPAWN BY MODEL NAME", bx + 0.006f * S, by + 0.0052f * S, 0.0088f * S, bw - 0.012f * S,
+                accent, 0);
+        char shown[80];
+        if (g_textLen > 0) std::snprintf(shown, sizeof(shown), "%s_", g_textBuf);
+        else std::snprintf(shown, sizeof(shown), "(type model name)");
+        const float avail = bw - 0.012f * S;
+        const float size = fitSize(shown, 0.0130f * S, avail);
+        textFit(shown, bx + 0.006f * S, by + 0.0180f * S, size, avail, g_textLen > 0 ? C_TEXT : C_MUTED, 0);
+        textFit("Enter Spawn   Bksp Delete   Esc Cancel", bx + 0.006f * S, by + 0.0410f * S, 0.0068f * S,
+                avail, C_DIM, 0);
+    }
+}
+
+}  // namespace ui

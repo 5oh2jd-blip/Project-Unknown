@@ -1,0 +1,169 @@
+# Project Unknown (new VISE menu)
+
+A new menu for GTA VI 1.0.2.1 (larp-more-better 0.9.x). It is built as a VISE
+plugin (`.asi`) and uses the ViceHook ABI that VISE supports. It is not a copy
+of Kerosene. It takes the idea of a category list, toggles, choices and actions,
+and uses its own code and layout.
+
+- Menu key: **F2**
+- Colors: dark grey and red
+- Data folder: `plugins\Project Unknown\` (settings, logo, `menu.log`)
+
+## Build
+
+Run `build.bat`. It writes `build\ProjectUnknown.asi`. It needs the ViceHook
+SDK in `sdk\vicehook` (copied from the old project) and MSVC.
+
+## Install for VISE
+
+VISE loads its `xinput1_4.dll` proxy from the folder with `larp.exe`. In
+larp-more-better 0.9.x that is the game folder, not `bin\`.
+
+1. Copy these files from `bin\` of the VISE install into the game folder
+   (beside `larp.exe`): `xinput1_4.dll`, `vise_core.dll`, `ViceHook.dll`,
+   `vise.ini`, and the `profiles`, `plugins`, `scripts` folders.
+2. In `vise.ini`, set `enable_overlay = true` under `[vise]`.
+3. Copy `build\ProjectUnknown.asi` into `plugins\`.
+4. Copy `Project Unknown\` (logo and settings folder) into `plugins\`.
+5. Remove `ViceHook.dll` and other `.asi` menus from `mods\` so two hooks do
+   not run.
+
+## Features (0.1)
+
+- Player: God Mode, Never Wanted, Infinite Ammo, Heal Player, Clear Wanted
+- Vehicle: Vehicle God Mode, Repair Vehicle, Boost Forward, Spawn Vehicle
+- World: Weather, Time, Freeze Time, Slow Motion
+- Move: Teleport to Waypoint, Move Up 3 m
+- System: Reset All Toggles
+
+The menu has two pages: the category list first, then the items of the
+selected category. Keys: Up/Down or W/S select, Enter opens a category or uses
+an item, Left/Right or A/D change a value, Backspace goes back, Esc or F2
+closes. Gamepad (Xbox and PS5): LB/L1 + RB/R1 opens or closes the menu, d-pad
+or left stick navigates, A (cross) uses, B (circle) goes back or closes.
+While the menu is open, the game does not get keyboard, pad or mouse input.
+In Vehicle, Spawn Vehicle spawns the shown car with Enter/A, and Spawn in
+Vehicle puts you in the car. PlayStation pads (DualSense / DualShock 4) are
+read directly through HID when VISE has no pad state.
+
+Player options: God Mode, Never Wanted, Police Ignore You, Lock Wanted Level,
+Wanted Level, Infinite Ammo, No Ragdoll, No Vehicle Ejection, Unlimited
+Stamina, Fast Health Regen, Invisible, Freeze Player, Heal Player, Armour
+Vest, Clear Wanted. Vehicle options: Vehicle God Mode, Auto Repair, Always
+Clean, Repair Vehicle, Boost Forward, Stop Vehicle, Vehicle Jump, Flip Upright,
+Fix Tyres, Spawn in Vehicle, Spawn Vehicle. World: Weather, Time, Freeze Time,
+Slow Motion, Lightning Strike. Move: Teleport to Waypoint, Move Up. There is a
+CREDITS page at the bottom of the category list. Spawner debug lines go to
+`menu.log`.
+
+Native ids come from VISE's `1.0.2.1` native map. Call shapes follow VISE's
+helper scripts for this game build.
+
+## Version 0.4 (Player and vehicle batch)
+- Player: Noclip (WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow), Run Speed (1x-5x), Super Jump with Jump Height choice, Everyone Ignores You.
+- Vehicle: Engine Power, Top Speed, Brake Power (hold S while driving forward), Vehicle Jump Height choice, Delete Vehicle.
+- All new settings are saved in `settings.ini`.
+
+## Version 0.5 (fixes and next batch)
+- Fixed CREDITS row position on the category page.
+- Added a GameInput pad filter: while the menu is open the game gets no face buttons, shoulders, d-pad, sticks or triggers from a PlayStation pad.
+- Vehicle: Grip choice (Stock to 500%), Police Siren toggle.
+- Move: Move Forward 6 m.
+
+## Version 0.6 (handling tuner)
+- CREDITS page: selectable GitHub links. Select a name and press Enter / A to open it in the browser. Link text is bigger and fits the panel.
+- Vehicle handling uses ViceHook handling functions: Grip (real tyre grip), Brake Force, Vehicle Mass, Speed Cap, Steering.
+
+## Version 0.7 (bigger UI and vehicle extras part 1)
+- Menu is about 12% bigger. "by whos_jono" is bigger.
+- CREDITS page: Up/Down now moves between the two links; Enter / A opens the link.
+- Vehicle: Paint Primary and Paint Secondary colors, Unlimited Nitrous toggle, Remove Tracker action.
+- Player: Add $50,000 action.
+
+## Version 0.8 (menu settings, themes, animations)
+- Paint Primary now paints slots 1, 2 and 3; Paint Secondary paints slots 2 and 3.
+- New MENU tab: Move Up/Down/Left/Right, Reset Position, Menu Size (Small, Medium, Large, X Large), Theme (Red, Blue, Green, Purple, Orange, Cyan, Gold). Saved in settings.ini.
+- Smooth scroll and sliding selection highlight animations.
+
+## Version 0.9 (Craze font, sub-pages, next batch)
+- Menu text and logo use the Craze font (`plugins\Project Unknown\craze.ttf`). The logo color follows the menu theme.
+- Working animations: selection highlight slides, list scrolls smoothly, pages slide in, menu slides in on open.
+- PLAYER is split into pages: Main, Wanted, Movement.
+- VEHICLE is split into pages: Main, Handling, Style, Fuel & Keys, Drive.
+- Vehicle > Fuel & Keys: Refuel, Infinite Fuel, Unlock (No Key).
+- Vehicle > Drive: Auto Drive to Waypoint, Cruise Around, Stop Auto Drive, Speedometer (shows speed on screen).
+- New settings saved in settings.ini: infinite_fuel, speedo.
+- CREDITS: added Pian45 Studio (Craze font) with link to https://www.1001fonts.com/craze-font.html.
+
+## Version 0.9.1 (Valty menu font, scroll fix, next batch)
+- Menu text uses Valty Demo font (`plugins\Project Unknown\valty.otf`). The logo stays in Craze.
+- CREDITS: added Pandeka Foundry (Valty font) with link to https://www.1001fonts.com/valty-demo-font.html.
+- Fixed list scrolling: the highlight and rows move together, so scrolling is smooth and does not bounce.
+- Player > Main: Unlimited Focus toggle, Refill Focus action.
+- World: Gravity choice, Traffic Density choice, Pedestrians choice.
+- Move: Save Current Position, Go to Saved Position (saved in settings.ini).
+- Vehicle > Drive: Speed Units choice (KM/H, MPH, M/S).
+
+## Version 0.9.2 (background design, scroll fix, next batch)
+- Menu background: black-hole picture (`plugins\Project Unknown\blackhole.png`) blended over the dark grey panel and slightly translucent. Theme-colored glow runs around the inside edge of the panel.
+- Scrolling now uses one smooth follow speed for rows and highlight, so it does not bounce.
+- CREDITS: fixed Pandeka Foundry (Valty font) row and link.
+- Player > Movement: Jump Forward (45 deg) and Explosive Landing toggles for Super Jump.
+- Vehicle > Drive: Auto Drive Speed choice (60, 90, 120, 160 km/h).
+
+## Version 0.9.3 (new menu background from user image)
+- Background is now the ornate frame picture (`plugins\Project Unknown\background.png`), resized to the menu box (628x1000).
+- Menu content is inset so the selections sit inside the frame. Theme glow runs along the inside edge of the frame.
+- The picture is drawn at 90% opacity with a dark blend so it matches the menu grey and is slightly see-through.
+
+## Version 0.9.4 (frame fit, footer icons, smooth scroll)
+- Layout now follows the inner opening of the ornate frame (x 52..576, y 66..934 of the 628x1000 picture). Logo, title, selections and footer all sit inside the glow box.
+- Removed the broken outer accent lines. The theme glow and a thin theme line sit just inside the frame opening.
+- Smooth scroll and highlight use the same follow speed everywhere, so scrolling does not bounce.
+- Footer shows key caps for the keyboard (arrows, Enter, Bksp, F2).
+- Menu detects the controller type: Xbox shows A/B icons, PlayStation shows cross/circle icons, with a d-pad icon. It switches to the icons of the input you used last.
+
+## Version 0.9.5 (scroll fix, tab names, next batch)
+- Scroll bounce fix: the slide animation and highlight snap played when the selected row changed (categories on the main menu, pages in page lists). Now they play only when a new list opens, so the highlight follows smoothly everywhere.
+- Tab order: PLAYER, VEHICLE, TELEPORT, WORLD, SYSTEM, MENU, CREDITS. MOVE is renamed TELEPORT.
+- Vehicle STYLE page is renamed MODS.
+- New: Player > Main > Clean Up (washes off blood and wetness).
+- New: Vehicle > Main spawner toggles: Despawn Previous Spawn, Auto Unlock Spawned, No Tracker on Spawn.
+
+## Version 0.9.6 (vehicle spawner tab)
+- New Vehicle > SPAWN page with all spawner options: Spawn in Vehicle, Despawn Previous Spawn, Auto Unlock Spawned, No Tracker on Spawn, Car Class, Car, Spawn Vehicle.
+- Car Class scrolls through 16 game classes (Super, Sports, Sports Classics, Muscle, Coupes & Sedans, SUVs & Pickups, Off-Road, Vans & Buses, Motorcycles & Bicycles, Industrial & Utility, Police & Service, Emergency & Military, Special Versions, Helicopters, Planes, Boats).
+- Car scrolls through the 301 cars in the chosen class. The list is from data/vehicles.txt. Changing the class resets the car to the first one in that class.
+
+## Version 0.9.7 (spawn by model name)
+- New Vehicle > SPAWN > Spawn by Model Name: an entry box opens in the menu. Type the model name (letters, digits, underscore), then Enter to spawn. Bksp deletes one letter. Esc cancels.
+- The spawner options (Spawn in Vehicle, Despawn Previous, Auto Unlock, No Tracker) apply to name spawns too. The last typed name stays in the box for the next use.
+- Invalid names and models that are not vehicles stop at once with a status message, with no long wait.
+
+## Version 0.9.8 (fixes and next batch)
+- Despawn Previous Spawn fix: the earlier spawned car is now marked as a mission entity so the game keeps it, and it is deleted before the new car is made (with a retry after one frame), as the old spawner does. The car you sit in is still kept until you are in the new one.
+- Gravity fix: the gravity level is set again every half second, so it is not lost if the game resets it. The saved gravity level is applied at start.
+- Vehicle > SPAWN moved directly under Vehicle > MAIN.
+- Removed Spawn Vehicle from the SPAWN page. Press Enter on Car to spawn the shown car.
+- New: Wanted Level now includes 6 Stars (level cap 6 and the game's 6-star score cap).
+
+## Version 0.9.9 (despawn and gravity rework, next batch)
+- Despawn Previous Spawn rework: the spawner now tracks every car it spawned. With Despawn Previous Spawn on, all earlier spawned cars (not the one you sit in) are deleted before the new car is made and again after you move into the new car, with a retry after one frame. Spawn logs now show the toggle state, tracked count and what exists.
+- New: Vehicle > SPAWN > Delete Last Spawned and Delete All Spawned. These also show if vehicle deletion works in your game.
+- Gravity rework: SET_GRAVITY_LEVEL is now called every frame while active. In addition, the player gets a fallback on foot: Low and Very Low cut the downward pull in the air (about 55% and 25% of normal), and None turns the player's own gravity off. Turning gravity back to Normal restores it.
+- New: World > No Random Police (stops ambient police patrols from spawning).
+
+## Version 0.9.10 (delete fallback, gravity fallback, money)
+- Delete fallback: if DELETE_VEHICLE and DELETE_ENTITY both leave the car in the world, the menu releases it with SET_ENTITY_AS_NO_LONGER_NEEDED and drops it 2500 m below the world, so it is gone from sight. Delete steps are logged (delete 0x...: isVeh, afterDelete, generic after). Delete Vehicle now uses the same path.
+- Despawn Previous and Delete All now remove a car from the tracked list once it is deleted or moved away.
+- Gravity fallback now works without SET_PED_GRAVITY: while you or the car you drive are in the air, part of the downward pull is taken away (Low 55%, Very Low 25%, None 8%). Jumping goes higher and falling is slower.
+- New: Player > Main > Money Amount ($10,000 to $1,000,000), Add Money, and Add to BuckMe. Replaces Add $50,000.
+
+## Version 0.9.11 (Bank/Cash tab)
+- All money options moved from Player > MAIN to a new Player > BANK/CASH tab, directly under MAIN: Money Amount, Add Money, Add to BuckMe.
+
+## Version 0.9.12 (delete retries, remove money, ammo refill)
+- Delete: the menu now tries four ways before the fallback: mission entity + DELETE_VEHICLE, DELETE_ENTITY, mission off + DELETE_VEHICLE, and SET_ENTITY_AS_NO_LONGER_NEEDED + DELETE_VEHICLE. Each step is logged as A, B, C, D.
+- Delete fallback: freezes the car, hides it, turns off collision, and drops it 2500 m below the world with both coorder natives. Its z before and after is logged.
+- Player > BANK/CASH: new Remove Money and Remove from BuckMe. Also Cash Cheat +$250,000 (the game's playercash cheat via ViceHook).
+- Player > MAIN: new Refill Ammo (fills the magazine and 100,000 spare rounds for every weapon you hold out, via ViceHook's ammo records).

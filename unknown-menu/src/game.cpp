@@ -1,0 +1,1096 @@
+// Project Unknown - game functions for GTA VI 1.0.2.1.
+// Native ids come from VISE's 1.0.2.1 native map; call shapes follow the
+// working VISE helper scripts for this game build.
+#include "game.h"
+
+#include <cmath>
+#include <cstdio>
+#include "hash.h"
+#include "vh.h"
+
+namespace {
+
+// Entity and player
+constexpr uint64_t N_DOES_ENTITY_EXIST = 0xD1F0E9882BD42914ULL;
+constexpr uint64_t N_PLAYER_PED_ID = 0x6471F11FF69D8A77ULL;
+constexpr uint64_t N_GET_ENTITY_COORDS = 0x6C660BB25792A0F9ULL;
+constexpr uint64_t N_GET_ENTITY_HEADING = 0x91D0AAF83DCF226AULL;
+constexpr uint64_t N_SET_ENTITY_COORDS_NO_OFFSET = 0x53E25C7ADC65CCAEULL;
+constexpr uint64_t N_SET_ENTITY_INVINCIBLE = 0x3BD903475A3C78C9ULL;
+constexpr uint64_t N_SET_ENTITY_CAN_BE_DAMAGED = 0x46F179E0F2F92ADDULL;
+constexpr uint64_t N_SET_ENTITY_VISIBLE = 0x37B27ED0E86B4B03ULL;
+constexpr uint64_t N_FREEZE_ENTITY_POSITION = 0x294E68AB82610485ULL;
+constexpr uint64_t N_GET_ENTITY_HEALTH = 0x158C3F087DC97878ULL;
+constexpr uint64_t N_GET_ENTITY_SPEED = 0x5ACC207E04945AEFULL;
+constexpr uint64_t N_APPLY_FORCE_CENTER = 0xACCB24C8CE258313ULL;
+constexpr uint64_t N_SET_PED_CAN_BE_KNOCKED_OFF = 0xE4B883B7859ACA96ULL;
+constexpr uint64_t N_SET_ENTITY_ROTATION = 0x0121BBE16337CEB2ULL;
+constexpr uint64_t N_GET_ENTITY_ROTATION = 0x3CD34B701F635079ULL;
+constexpr uint64_t N_SET_PED_ARMOUR = 0x344739AAF8F29535ULL;
+constexpr uint64_t N_SET_PED_CAN_RAGDOLL = 0xA95AB1D54ED7C88FULL;
+constexpr uint64_t N_SET_PED_CAN_RAGDOLL_IMPACT = 0x16F545DA2066C11AULL;
+constexpr uint64_t N_SET_RAGDOLL_BLOCKING_FLAGS = 0x988D727BD996A138ULL;
+constexpr uint64_t N_CLEAR_RAGDOLL_BLOCKING_FLAGS = 0x302FF5B42792EFE0ULL;
+constexpr uint64_t N_RESTORE_PED_STAMINA = 0x76405DE098A97F2FULL;
+constexpr uint64_t N_SET_ENTITY_HEALTH = 0x742054EA53D89812ULL;
+constexpr uint64_t N_GET_ENTITY_MAX_HEALTH = 0x92E8F3C3EA28A89FULL;
+constexpr uint64_t N_REQUEST_COLLISION_AT_COORD = 0x9D5FCC36F5C8DF0EULL;
+
+// Player state
+constexpr uint64_t N_SET_MAX_WANTED_LEVEL = 0x11DC91E6D75B42D3ULL;
+constexpr uint64_t N_SET_POLICE_IGNORE_PLAYER = 0x3CDC5451252F7504ULL;
+constexpr uint64_t N_SET_PLAYER_WANTED_LEVEL = 0x88C97E5E37D82C5FULL;
+constexpr uint64_t N_CLEAR_PLAYER_WANTED_LEVEL = 0x6D738559B1B46693ULL;
+
+// Weapons
+constexpr uint64_t N_INFINITE_AMMO_ALL = 0xB97496400434A90CULL;
+constexpr uint64_t N_INFINITE_AMMO_CLIP = 0x494358BE0455E1F9ULL;
+
+// Vehicle
+constexpr uint64_t N_GET_VEHICLE_PED_IS_USING = 0xE5D157829F6B52FEULL;
+constexpr uint64_t N_SET_VEHICLE_FIXED = 0x562E51A9867EED7DULL;
+constexpr uint64_t N_SET_VEHICLE_ENGINE_HEALTH = 0x74B9AB107423A466ULL;
+constexpr uint64_t N_SET_VEHICLE_BODY_HEALTH = 0x0D73985FAA33551BULL;
+constexpr uint64_t N_SET_VEHICLE_PETROL_TANK_HEALTH = 0x1C4136B3954D6E71ULL;
+constexpr uint64_t N_SET_VEHICLE_DIRT_LEVEL = 0x116EA2F58A73CB9FULL;
+constexpr uint64_t N_SET_VEHICLE_FORWARD_SPEED = 0x60ED09180606D50BULL;
+constexpr uint64_t N_SET_VEHICLE_TYRE_FIXED = 0xE96DF8FD94B93678ULL;
+constexpr uint64_t N_GET_VEHICLE_ENGINE_HEALTH = 0xBC4DDF7E6F240053ULL;
+constexpr uint64_t N_GET_VEHICLE_BODY_HEALTH = 0x81CC3E91BDEEC47AULL;
+constexpr uint64_t N_GET_VEHICLE_PETROL_HEALTH = 0x92AF6741E1A564CAULL;
+constexpr uint64_t N_IS_VEHICLE_TYRE_BURST = 0x0522993D57192214ULL;
+constexpr uint64_t N_SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED = 0x17EEABE3B407ECE5ULL;
+constexpr uint64_t N_SET_VEHICLE_CAN_BREAK = 0x4B9B99EE3A1262A6ULL;
+constexpr uint64_t N_SET_VEHICLE_TYRES_CAN_BURST = 0xCAEF901A142F5B16ULL;
+constexpr uint64_t N_SET_PED_INTO_VEHICLE = 0x61E3F9C208A4F29DULL;
+
+// World
+constexpr uint64_t N_SET_WEATHER_TYPE = 0x01F6A4A5A6E8B0E5ULL;
+constexpr uint64_t N_SET_TIME_SCALE = 0xAF7AB7A9697D509FULL;
+constexpr uint64_t N_SET_CLOCK_TIME = 0x04D21127C5AD3A60ULL;
+constexpr uint64_t N_PAUSE_CLOCK = 0x6D40C881B2E5A6F3ULL;
+constexpr uint64_t N_IS_WAYPOINT_ACTIVE = 0x3954A11BDFD4E440ULL;
+constexpr uint64_t N_GET_WAYPOINT_COORDS = 0x3C0878C4D64CF2F8ULL;
+constexpr uint64_t N_FORCE_LIGHTNING_FLASH = 0xAEF05F7FC9624A4DULL;
+
+// Movement, tuning and extra options
+constexpr uint64_t N_SET_ENTITY_COORDS = 0xF9F5FD94F97BC258ULL;
+constexpr uint64_t N_SET_ENTITY_COLLISION = 0xF6BAC47309907DF6ULL;
+constexpr uint64_t N_SET_ENTITY_HEADING = 0xBA3B9AE430D463F9ULL;
+constexpr uint64_t N_SET_ENTITY_VELOCITY = 0x91692E90E3664484ULL;
+constexpr uint64_t N_GET_ENTITY_SPEED_VECTOR = 0x95BE623A0D24F67EULL;
+constexpr uint64_t N_GET_ENTITY_FORWARD_VECTOR = 0xA44F6468DBED263FULL;
+constexpr uint64_t N_GET_GAMEPLAY_CAM_ROT = 0xA7D6A859FDAD2D4AULL;
+constexpr uint64_t N_APPLY_FORCE_TO_ENTITY = 0xCCC0F63B0EA170A2ULL;
+constexpr uint64_t N_IS_PED_ON_FOOT = 0x4C80A64DFE011982ULL;
+constexpr uint64_t N_IS_PED_SPRINTING = 0xD3F03E97A81BA832ULL;
+constexpr uint64_t N_IS_PED_RUNNING = 0xE890D75D3AD79003ULL;
+constexpr uint64_t N_IS_PED_WALKING = 0xD464F8E521B3E7B4ULL;
+constexpr uint64_t N_IS_PED_JUMPING = 0xFF5F4068312543A6ULL;
+constexpr uint64_t N_IS_ENTITY_IN_AIR = 0xB68DFF497791C813ULL;
+constexpr uint64_t N_SET_PED_MOVE_RATE = 0x5AF5C62EF7A407F0ULL;
+constexpr uint64_t N_IS_ENTITY_A_VEHICLE = 0xA03313B33C26950BULL;
+constexpr uint64_t N_DELETE_VEHICLE = 0x73B58F071DF56F62ULL;
+constexpr uint64_t N_DELETE_ENTITY = 0x42E65B68B32C7387ULL;
+constexpr uint64_t N_SET_ENTITY_AS_MISSION = 0xF7D1A79123E63D77ULL;
+constexpr uint64_t N_CHEAT_POWER = 0xAD41E5E73182066BULL;
+constexpr uint64_t N_TOP_SPEED = 0x8B353295CA526C73ULL;
+constexpr uint64_t N_EVERYONE_IGNORE = 0x76DA47ADCB9CF589ULL;
+constexpr uint64_t N_BLOCK_AMBIENT = 0xBB7A09AC66EE0B5DULL;
+constexpr uint64_t N_NO_SHOCKING = 0xB1B1B1967B66B052ULL;
+constexpr uint64_t N_GET_ENTITY_UPRIGHT_VALUE = 0xAE9F3C41A9C67419ULL;
+constexpr uint64_t N_IS_ENTITY_IN_WATER = 0x53BB98DC221A3EDAULL;
+constexpr uint64_t N_SET_VEHICLE_SIREN = 0xBF8DB1700AE93DC1ULL;
+
+// Models
+constexpr uint64_t N_IS_MODEL_VALID = 0xF848F103C6D37271ULL;
+constexpr uint64_t N_IS_MODEL_A_VEHICLE = 0xD21824F5CAB09D98ULL;
+constexpr uint64_t N_REQUEST_MODEL = 0x9DB903CF05D701C5ULL;
+constexpr uint64_t N_HAS_MODEL_LOADED = 0x622A2E49ED7C4747ULL;
+constexpr uint64_t N_SET_MODEL_NO_LONGER_NEEDED = 0xD742B065B5269106ULL;
+
+}  // namespace
+
+namespace game {
+
+Entity playerPed() {
+    return callNative<Entity>(N_PLAYER_PED_ID);
+}
+
+bool exists(Entity e) {
+    if (!e.valid()) return false;
+    return callNative<bool>(N_DOES_ENTITY_EXIST, e);
+}
+
+Entity playerVehicle() {
+    Entity ped = playerPed();
+    if (!exists(ped)) return {};
+    Entity veh = callNative<Entity>(N_GET_VEHICLE_PED_IS_USING, ped, false);
+    if (!exists(veh)) return {};
+    return veh;
+}
+
+Vector3 coords(Entity e) {
+    return callNative<Vector3>(N_GET_ENTITY_COORDS, e, true);
+}
+
+float heading(Entity e) {
+    return callNative<float>(N_GET_ENTITY_HEADING, e);
+}
+
+void setEntityInvincible(Entity e, bool on) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_INVINCIBLE, e, on);
+    callNative<void>(N_SET_ENTITY_CAN_BE_DAMAGED, e, !on);
+}
+
+void setNoRagdoll(Entity ped, bool on) {
+    if (!exists(ped)) return;
+    const int flags = 0x3FFFF & ~(1 << 12);
+    callNative<void>(N_SET_PED_CAN_RAGDOLL, ped, !on);
+    callNative<void>(N_SET_PED_CAN_RAGDOLL_IMPACT, ped, !on);
+    if (on) callNative<void>(N_SET_RAGDOLL_BLOCKING_FLAGS, ped, flags);
+    else callNative<void>(N_CLEAR_RAGDOLL_BLOCKING_FLAGS, ped, flags);
+}
+
+void restoreStamina(Entity ped) {
+    if (!exists(ped)) return;
+    callNative<void>(N_RESTORE_PED_STAMINA, ped, 100.0f);
+}
+
+void setEntityVisible(Entity ped, bool visible) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_ENTITY_VISIBLE, ped, visible);
+}
+
+void giveArmour(Entity ped, int amount) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_PED_ARMOUR, ped, amount);
+}
+
+int health(Entity e) {
+    if (!exists(e)) return 0;
+    return callNative<int32_t>(N_GET_ENTITY_HEALTH, e);
+}
+
+int maxHealth(Entity e) {
+    if (!exists(e)) return 0;
+    return callNative<int32_t>(N_GET_ENTITY_MAX_HEALTH, e);
+}
+
+void setHealth(Entity e, int hp) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_HEALTH, e, hp, uint64_t(0), uint64_t(0), false, false);
+}
+
+void setPoliceIgnore(Entity ped, bool on) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_POLICE_IGNORE_PLAYER, ped, on);
+}
+
+void setFreezePosition(Entity e, bool on) {
+    if (!exists(e)) return;
+    callNative<void>(N_FREEZE_ENTITY_POSITION, e, on);
+}
+
+void setCanBeKnockedOff(Entity ped, bool on) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_PED_CAN_BE_KNOCKED_OFF, ped, on ? 1 : 0);
+}
+
+void setWantedLevel(Entity ped, int level) {
+    if (level < 0) level = 0;
+    if (level > 6) level = 6;
+    constexpr uint64_t N_MAX_WANTED_2 = 0xEA51341D15921F32ULL;
+    if (level >= 6) {
+        // Six stars: raise the level cap to 6 and the score cap to one point under 6 stars (old menu value).
+        callNative<void>(N_SET_MAX_WANTED_LEVEL, 6);
+        if (nativeExists(N_MAX_WANTED_2)) callNative<void>(N_MAX_WANTED_2, 20000);
+    } else {
+        callNative<void>(N_SET_MAX_WANTED_LEVEL, 5);
+    }
+    if (exists(ped)) callNative<void>(N_CLEAR_PLAYER_WANTED_LEVEL, ped);
+    if (level > 0 && exists(ped)) callNative<void>(N_SET_PLAYER_WANTED_LEVEL, ped, level);
+}
+
+void setVehicleProtected(Entity veh, bool on) {
+    if (!exists(veh)) return;
+    const bool can = !on;
+    callNative<void>(N_SET_ENTITY_INVINCIBLE, veh, on);
+    callNative<void>(N_SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED, veh, can);
+    callNative<void>(N_SET_VEHICLE_CAN_BREAK, veh, can);
+    callNative<void>(N_SET_VEHICLE_TYRES_CAN_BURST, veh, can);
+}
+
+void setNeverWanted(Entity ped, bool on) {
+    callNative<void>(N_SET_MAX_WANTED_LEVEL, on ? 0 : 6);
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_POLICE_IGNORE_PLAYER, ped, on);
+    if (on) callNative<void>(N_SET_PLAYER_WANTED_LEVEL, ped, 0);
+}
+
+void holdNeverWanted(Entity ped) {
+    callNative<void>(N_SET_POLICE_IGNORE_PLAYER, ped, true);
+    callNative<void>(N_SET_PLAYER_WANTED_LEVEL, ped, 0);
+}
+
+void setInfiniteAmmo(Entity ped, bool on) {
+    if (!exists(ped)) return;
+    callNative<void>(N_INFINITE_AMMO_ALL, ped, on);
+    callNative<void>(N_INFINITE_AMMO_CLIP, ped, on);
+}
+
+int refillAmmo(Entity ped) {
+    if (!exists(ped)) return 0;
+    VhAmmo list[32] = {};
+    const int n = pedAmmo(ped, list, 32);
+    if (n <= 0) return 0;
+    int done = 0;
+    for (int i = 0; i < n && i < 32; ++i) {
+        const VhAmmo& a = list[i];
+        int total = 100000;
+        int rounds = a.magazineSize > 0 ? a.magazineSize : a.rounds;
+        if (rounds > total) rounds = total;
+        if (pedAmmoSet(ped, a.weapon, rounds, total)) ++done;
+    }
+    return done;
+}
+
+bool healPlayer() {
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+    int maxHealth = callNative<int32_t>(N_GET_ENTITY_MAX_HEALTH, ped);
+    if (maxHealth <= 0 || maxHealth > 10000) maxHealth = 200;
+    callNative<void>(N_SET_ENTITY_HEALTH, ped, maxHealth, uint64_t(0), uint64_t(0), false, false);
+    return true;
+}
+
+bool clearPedMarks() {
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+    constexpr uint64_t N_CLEAR_BLOOD = 0x5A5BA7E8701DD98AULL;
+    constexpr uint64_t N_CLEAR_WET = 0x255BC181638DF889ULL;
+    if (nativeExists(N_CLEAR_BLOOD)) callNative<void>(N_CLEAR_BLOOD, ped);
+    if (nativeExists(N_CLEAR_WET)) callNative<void>(N_CLEAR_WET, ped);
+    return true;
+}
+
+bool clearWanted() {
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+    callNative<void>(N_SET_PLAYER_WANTED_LEVEL, ped, 0);
+    callNative<void>(N_CLEAR_PLAYER_WANTED_LEVEL, ped);
+    return true;
+}
+
+bool repairVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_FIXED, veh);
+    callNative<void>(N_SET_VEHICLE_ENGINE_HEALTH, veh, 1.0f);
+    callNative<void>(N_SET_VEHICLE_BODY_HEALTH, veh, 1.0f);
+    callNative<void>(N_SET_VEHICLE_PETROL_TANK_HEALTH, veh, 1.0f);
+    callNative<void>(N_SET_VEHICLE_DIRT_LEVEL, veh, 0.0f);
+    return true;
+}
+
+bool flipVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    Vector3 rot = callNative<Vector3>(N_GET_ENTITY_ROTATION, veh, 2);
+    Vector3 upright{};
+    upright.z = rot.z;
+    callNative<void>(N_SET_ENTITY_ROTATION, veh, upright, 2, true);
+    return true;
+}
+
+bool fixTyres() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    for (int i = 0; i < 8; ++i) callNative<void>(N_SET_VEHICLE_TYRE_FIXED, veh, i);
+    return true;
+}
+
+bool stopVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_FORWARD_SPEED, veh, 0.0f, false);
+    return true;
+}
+
+bool vehicleJump(float height) {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    if (height < 1.0f) height = 1.0f;
+    if (height > 10.0f) height = 10.0f;
+    Vector3 force{};
+    force.z = std::sqrt(2.0f * 9.81f * height);
+    callNative<void>(N_APPLY_FORCE_CENTER, veh, 1, force, false, false, true, false);
+    return true;
+}
+
+bool vehicleDamaged() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    const float eng = callNative<float>(N_GET_VEHICLE_ENGINE_HEALTH, veh);
+    const float body = callNative<float>(N_GET_VEHICLE_BODY_HEALTH, veh);
+    const float tank = callNative<float>(N_GET_VEHICLE_PETROL_HEALTH, veh);
+    float worst = eng < body ? eng : body;
+    if (tank < worst) worst = tank;
+    for (int t = 0; t < 8; ++t) {
+        if (callNative<bool>(N_IS_VEHICLE_TYRE_BURST, veh, t, false)) return true;
+    }
+    if (worst >= 0.999f) return false;
+    if (worst < 0.975f) return true;
+    return callNative<float>(N_GET_ENTITY_SPEED, veh) > 1.0f;
+}
+
+bool cleanVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_DIRT_LEVEL, veh, 0.0f);
+    return true;
+}
+
+bool boostVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_FORWARD_SPEED, veh, 45.0f, false);
+    return true;
+}
+
+bool isVehicleModelName(const char* model) {
+    if (!model || !model[0]) return false;
+    const uint64_t key = pu::modelKey(model);
+    return callNative<bool>(N_IS_MODEL_VALID, key) && callNative<bool>(N_IS_MODEL_A_VEHICLE, key);
+}
+
+bool spawnVehicleModel(const char* model, bool spawnInside, Entity* outVeh) {
+    if (outVeh) *outVeh = {};
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+
+    const uint64_t key = pu::modelKey(model);
+    const bool valid = callNative<bool>(N_IS_MODEL_VALID, key);
+    const bool isVeh = callNative<bool>(N_IS_MODEL_A_VEHICLE, key);
+    if (!valid || !isVeh) {
+        char bad[160];
+        std::snprintf(bad, sizeof(bad), "spawn %s: not a vehicle (valid=%d isVeh=%d)", model, valid ? 1 : 0, isVeh ? 1 : 0);
+        logGame(bad);
+        return false;
+    }
+
+    Vector3 p = coords(ped);
+    const float h = heading(ped);
+    const float dist = 5.0f;
+    Vector3 at{};
+    at.x = p.x - std::sin(h) * dist;
+    at.y = p.y + std::cos(h) * dist;
+    at.z = p.z;
+
+    char msg[256];
+    std::snprintf(msg, sizeof(msg), "spawn %s: key=0x%016llX valid=%d isVeh=%d pos=%.2f,%.2f,%.2f h=%.3f", model,
+                  static_cast<unsigned long long>(key), valid ? 1 : 0, isVeh ? 1 : 0, at.x, at.y, at.z, h);
+    logGame(msg);
+
+    // Stream the model in first: spawnVehicle does not request it.
+    bool loaded = false;
+    callNative<void>(N_REQUEST_MODEL, key, false);
+    for (int waited = 0; waited < 8000; waited += 50) {
+        if (callNative<bool>(N_HAS_MODEL_LOADED, key)) {
+            loaded = true;
+            break;
+        }
+        WAIT(50);
+        callNative<void>(N_REQUEST_MODEL, key, false);
+    }
+    std::snprintf(msg, sizeof(msg), "spawn %s: model loaded=%d", model, loaded ? 1 : 0);
+    logGame(msg);
+
+    Vehicle veh{};
+    const bool ok = spawnVehicle(key, at, h, &veh) != 0;
+    const bool hasVeh = ok && veh.valid();
+    std::snprintf(msg, sizeof(msg), "spawn %s: spawnVehicle=%d veh=%d inside=%d", model, ok ? 1 : 0, hasVeh ? 1 : 0,
+                  spawnInside ? 1 : 0);
+    logGame(msg);
+    callNative<void>(N_SET_MODEL_NO_LONGER_NEEDED, key);
+    if (hasVeh) {
+        // Keep it as a mission entity so the game does not clean it up, as the old spawner does.
+        callNative<void>(N_SET_ENTITY_AS_MISSION, veh, true, true);
+    }
+    if (hasVeh && spawnInside) {
+        callNative<void>(N_SET_PED_INTO_VEHICLE, ped, veh, -1);
+        for (int i = 0; i < 20; ++i) {
+            Entity cur = playerVehicle();
+            if (cur == veh) break;
+            WAIT(0);
+        }
+        logGame(playerVehicle() == veh ? "spawn: player is in the new vehicle" : "spawn: could not put player in the vehicle");
+    }
+    if (hasVeh && outVeh) *outVeh = veh;
+    return hasVeh;
+}
+
+bool unlockVehicleEntity(Entity veh) {
+    constexpr uint64_t N_LOCK_STATE = 0xF8A2AA2669087595ULL;
+    constexpr uint64_t N_IMMOB_A = 0xE0EF4FFB6A7C23C7ULL;
+    constexpr uint64_t N_IMMOB_B = 0xEF7185CF3B34C7C6ULL;
+    if (!exists(veh) || !nativeExists(N_LOCK_STATE)) return false;
+    callNative<void>(N_LOCK_STATE, veh, 1);
+    if (nativeExists(N_IMMOB_A)) callNative<void>(N_IMMOB_A, veh, false);
+    if (nativeExists(N_IMMOB_B)) callNative<void>(N_IMMOB_B, veh, false);
+    return true;
+}
+
+bool deleteEntitySafe(Entity e) {
+    if (!exists(e)) return true;
+    Entity cur = playerVehicle();
+    if (e == cur) return false;
+    char dbg[240];
+    const bool isVeh = callNative<bool>(N_IS_ENTITY_A_VEHICLE, e);
+    constexpr uint64_t N_NO_LONGER_NEEDED = 0xE9D4698BB68E2D07ULL;
+    auto addr = [](Entity& x) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&x)); };
+    auto goneNow = [&]() { return !exists(e); };
+
+    // 1. Mission entity on, then the vehicle delete native.
+    callNative<void>(N_SET_ENTITY_AS_MISSION, e, true, true);
+    Entity ref = e;
+    if (isVeh) callNative<void>(N_DELETE_VEHICLE, addr(ref));
+    else callNative<void>(N_DELETE_ENTITY, addr(ref));
+    WAIT(0);
+    bool gone = goneNow();
+    std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: isVeh=%d A=%d", static_cast<unsigned long long>(e.a), isVeh ? 1 : 0,
+                  gone ? 1 : 0);
+    logGame(dbg);
+
+    // 2. Generic delete entity.
+    if (!gone) {
+        ref = e;
+        callNative<void>(N_DELETE_ENTITY, addr(ref));
+        WAIT(0);
+        gone = goneNow();
+        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: B=%d", static_cast<unsigned long long>(e.a), gone ? 1 : 0);
+        logGame(dbg);
+    }
+    // 3. Mission entity off, then delete vehicle again.
+    if (!gone) {
+        callNative<void>(N_SET_ENTITY_AS_MISSION, e, false, true);
+        WAIT(0);
+        ref = e;
+        if (isVeh) callNative<void>(N_DELETE_VEHICLE, addr(ref));
+        else callNative<void>(N_DELETE_ENTITY, addr(ref));
+        WAIT(0);
+        gone = goneNow();
+        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: C=%d", static_cast<unsigned long long>(e.a), gone ? 1 : 0);
+        logGame(dbg);
+    }
+    // 4. Let the game release it, then delete again.
+    if (!gone) {
+        Entity nr = e;
+        if (nativeExists(N_NO_LONGER_NEEDED)) callNative<void>(N_NO_LONGER_NEEDED, addr(nr));
+        WAIT(0);
+        ref = e;
+        if (isVeh) callNative<void>(N_DELETE_VEHICLE, addr(ref));
+        WAIT(0);
+        gone = goneNow();
+        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: D=%d", static_cast<unsigned long long>(e.a), gone ? 1 : 0);
+        logGame(dbg);
+    }
+    if (!gone) {
+        // 5. Last resort: freeze, hide, no collision, and drop it far below the world.
+        const Vector3 before = coords(e);
+        callNative<void>(N_FREEZE_ENTITY_POSITION, e, true);
+        callNative<void>(N_SET_ENTITY_VISIBLE, e, false);
+        callNative<void>(N_SET_ENTITY_COLLISION, e, false);
+        Vector3 p = before;
+        p.z -= 2500.0f;
+        callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, e, p, false, false, false, 0.0f);
+        WAIT(0);
+        Vector3 after = coords(e);
+        if (after.z > before.z - 500.0f) {
+            callNative<void>(N_SET_ENTITY_COORDS, e, p, false, false, false, false);
+            WAIT(0);
+            after = coords(e);
+        }
+        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: fallback z %.0f -> %.0f, exists=%d",
+                      static_cast<unsigned long long>(e.a), before.z, after.z, exists(e) ? 1 : 0);
+        logGame(dbg);
+        return true;  // treat as removed so the spawner stops tracking it
+    }
+    return true;
+}
+
+bool teleportToWaypoint() {
+    if (!callNative<bool>(N_IS_WAYPOINT_ACTIVE)) return false;
+    Vector3 p = callNative<Vector3>(N_GET_WAYPOINT_COORDS);
+    if (p.x == 0.0f && p.y == 0.0f && p.z == 0.0f) return false;
+
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, p);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+bool teleportForward() {
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    const float yaw = camRot().z * 0.01745329252f;
+    Vector3 p = coords(target);
+    p.x += -std::sin(yaw) * 6.0f;
+    p.y += std::cos(yaw) * 6.0f;
+    p.z += 0.5f;
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+bool nudgeUp(float meters) {
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    Vector3 p = coords(target);
+    p.z += meters;
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+void setWeather(const char* name) {
+    const std::string lower = pu::lowerAscii(name);
+    const uint32_t w = pu::joaatHash(lower.c_str());
+    callNative<void>(N_SET_WEATHER_TYPE, w, true, true, false, 0.0f, false, false);
+}
+
+void setClock(int hour, int minute) {
+    callNative<void>(N_SET_CLOCK_TIME, hour % 24, minute % 60, 0, false);
+}
+
+void setClockPaused(bool paused) {
+    callNative<void>(N_PAUSE_CLOCK, paused);
+}
+
+void setTimeScale(float scale) {
+    callNative<void>(N_SET_TIME_SCALE, scale);
+}
+
+void lightningFlash() { callNative<void>(N_FORCE_LIGHTNING_FLASH); }
+
+void setEveryoneIgnore(Entity ped, bool on) {
+    if (!exists(ped)) return;
+    callNative<void>(N_EVERYONE_IGNORE, ped, on);
+}
+
+void blockReactions() {
+    callNative<void>(N_BLOCK_AMBIENT, true);
+    callNative<void>(N_NO_SHOCKING);
+}
+
+Vector3 camRot() { return callNative<Vector3>(N_GET_GAMEPLAY_CAM_ROT, 2); }
+
+void setEntityCollision(Entity e, bool on) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_COLLISION, e, on, on, false);
+}
+
+void moveEntityCoords(Entity e, Vector3 p) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_COORDS, e, p, false, false, false, false, -1.0f);
+}
+
+void setEntityHeading(Entity e, float h) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_HEADING, e, h);
+}
+
+void runSpeedTick(Entity ped, float mult, float dt) {
+    if (!exists(ped)) return;
+    if (dt < 0.0f) dt = 0.0f;
+    if (dt > 0.1f) dt = 0.1f;
+    const float rate = mult < 1.15f ? mult : 1.15f;
+    callNative<void>(N_SET_PED_MOVE_RATE, ped, rate);
+    if (mult <= 1.01f) return;
+    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) return;
+    if (callNative<bool>(N_IS_ENTITY_IN_AIR, ped) || callNative<bool>(N_IS_PED_JUMPING, ped)) return;
+    const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+    const float hs = std::sqrt(v.x * v.x + v.y * v.y);
+    float base = 0.0f;
+    if (callNative<bool>(N_IS_PED_SPRINTING, ped)) base = 7.0f;
+    else if (callNative<bool>(N_IS_PED_RUNNING, ped)) base = 4.5f;
+    else if (callNative<bool>(N_IS_PED_WALKING, ped)) base = 1.6f;
+    if (base <= 0.0f || hs < 0.5f * base || hs < 0.05f) return;
+    const float target = base * mult;
+    if (hs >= target) return;
+    const float force = (target - hs) / 0.8f;
+    if (force <= 0.0f) return;
+    const float capped = force > 70.0f ? 70.0f : force;
+    const Vector3 fw = callNative<Vector3>(N_GET_ENTITY_FORWARD_VECTOR, ped);
+    const float lx = (v.x * fw.y - v.y * fw.x) / hs;
+    const float ly = (v.x * fw.x + v.y * fw.y) / hs;
+    Vector3 f{};
+    f.x = lx * capped;
+    f.y = ly * capped;
+    Vector3 off{};
+    callNative<void>(N_APPLY_FORCE_TO_ENTITY, ped, 1, f, off, 0, true, true, true, false, true);
+    (void)dt;
+}
+
+namespace {
+bool s_jumpPending = false;
+bool s_jumpLifted = false;
+bool s_jumpFlying = false;
+bool s_jumpBlasted = false;
+float s_jumpTopZ = 0.0f;
+}  // namespace
+
+void superJumpTick(Entity ped, float height, bool forward, bool explosive) {
+    if (!exists(ped)) {
+        s_jumpPending = s_jumpLifted = s_jumpFlying = s_jumpBlasted = false;
+        return;
+    }
+    if (!s_jumpPending) {
+        if (callNative<bool>(N_IS_PED_JUMPING, ped)) {
+            s_jumpPending = true;
+            s_jumpLifted = false;
+            s_jumpBlasted = false;
+        } else {
+            return;
+        }
+    }
+    const bool air = callNative<bool>(N_IS_ENTITY_IN_AIR, ped);
+    if (!s_jumpLifted) {
+        if (!air) {
+            if (!callNative<bool>(N_IS_PED_JUMPING, ped)) s_jumpPending = false;
+            return;
+        }
+        const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+        const float up = std::sqrt(2.0f * 9.81f * (height < 1.0f ? 1.0f : height));
+        if (forward) {
+            const float hs = std::hypot(v.x, v.y);
+            float dx = 0.0f, dy = 0.0f;
+            if (hs > 1.0f) {
+                dx = v.x / hs;
+                dy = v.y / hs;
+            } else {
+                const Vector3 fw = callNative<Vector3>(N_GET_ENTITY_FORWARD_VECTOR, ped);
+                float hf = std::hypot(fw.x, fw.y);
+                if (hf < 0.001f) hf = 0.001f;
+                dx = fw.x / hf;
+                dy = fw.y / hf;
+            }
+            Vector3 nv = v;
+            nv.x = dx * up;
+            nv.y = dy * up;
+            nv.z = v.z < up ? up : v.z;
+            callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+        } else if (v.z < up) {
+            Vector3 nv = v;
+            nv.z = up;
+            callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+        }
+        s_jumpLifted = true;
+        s_jumpFlying = true;
+        s_jumpTopZ = coords(ped).z;
+        s_jumpPending = false;
+        return;
+    }
+    if (air) {
+        const float z = coords(ped).z;
+        if (z > s_jumpTopZ) s_jumpTopZ = z;
+        return;
+    }
+    if (!s_jumpFlying) return;
+    s_jumpFlying = false;
+    if (explosive && !s_jumpBlasted) {
+        const Vector3 at = coords(ped);
+        const float drop = s_jumpTopZ - at.z;
+        if (drop >= 1.5f) {
+            s_jumpBlasted = true;
+            float h = height;
+            if (h < 2.0f) h = 2.0f;
+            if (h > 50.0f) h = 50.0f;
+            const float scale = 0.5f + h / 10.0f;
+            float shake = 0.5f + h / 20.0f;
+            if (shake > 3.0f) shake = 3.0f;
+            const Vector3 blast{at.x, at.y, at.z - 1.0f, 0.0f};
+            constexpr uint64_t N_ADD_EXPLOSION = 0x6256DACF8290A709ULL;
+            if (nativeExists(N_ADD_EXPLOSION)) callNative<void>(N_ADD_EXPLOSION, blast, 0, scale, true, false, shake);
+        }
+    }
+}
+
+void resetSuperJump() { s_jumpPending = s_jumpLifted = s_jumpFlying = s_jumpBlasted = false; }
+
+bool deleteVehicle() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    Entity ped = playerPed();
+    if (exists(ped)) {
+        const Vector3 vc = coords(veh);
+        const float h = heading(veh);
+        Vector3 dest = vc;
+        dest.x += std::cos(h) * 3.0f;
+        dest.y += std::sin(h) * 3.0f;
+        dest.z += 1.0f;
+        callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, ped, dest, false, false, false, 0.0f);
+        WAIT(50);
+    }
+    for (int i = 0; i < 10 && playerVehicle() == veh; ++i) WAIT(0);
+    return deleteEntitySafe(veh);
+}
+
+void applyPerformance(Entity veh, float powerInc, int topPct) {
+    static Entity s_veh{};
+    static bool s_power = false;
+    static int s_speed = 0;
+    if (s_veh != veh) {
+        if (exists(s_veh)) {
+            if (s_power) callNative<void>(N_CHEAT_POWER, s_veh, 0.0f);
+            if (s_speed) callNative<void>(N_TOP_SPEED, s_veh, 0.0f);
+        }
+        s_veh = veh;
+        s_power = false;
+        s_speed = 0;
+    }
+    if (!exists(veh)) return;
+    if (powerInc > 0.0f || s_power) callNative<void>(N_CHEAT_POWER, veh, powerInc);
+    s_power = powerInc > 0.0f;
+    if (topPct != s_speed) {
+        callNative<void>(N_TOP_SPEED, veh, static_cast<float>(topPct));
+        s_speed = topPct;
+    }
+}
+
+void applyHandling(Entity veh, float grip, float brakeForceMult, float massKg, float speedCapMs, float steeringMult) {
+    struct State {
+        Entity veh{};
+        float stockBrake = 0.0f;
+        float stockSteer = 0.0f;
+        float lastGrip = 0.0f, lastBrake = 0.0f, lastMass = 0.0f, lastCap = 0.0f, lastSteer = 0.0f;
+    };
+    static State s;
+    if (s.veh != veh) {
+        if (exists(s.veh)) vehicleHandlingReset(s.veh);
+        s = State{};
+        s.veh = veh;
+        if (exists(veh)) {
+            vehicleHandlingGet(veh, VH_HANDLING_BRAKE_FORCE, &s.stockBrake);
+            vehicleHandlingGet(veh, VH_HANDLING_STEERING_LOCK, &s.stockSteer);
+        }
+    }
+    if (!exists(veh)) return;
+    const float tGrip = grip > 1.01f ? grip : 0.0f;
+    float tBrake = 0.0f;
+    if (brakeForceMult > 1.01f && s.stockBrake > 0.0f) {
+        tBrake = s.stockBrake * brakeForceMult;
+        if (tBrake > 9.5f) tBrake = 9.5f;
+    }
+    const float tMass = massKg > 0.0f ? massKg : 0.0f;
+    const float tCap = speedCapMs > 0.0f ? speedCapMs : 0.0f;
+    float tSteer = 0.0f;
+    if (steeringMult > 0.01f && steeringMult != 1.0f && s.stockSteer > 0.0f) {
+        tSteer = s.stockSteer * steeringMult;
+        if (tSteer > 1.5f) tSteer = 1.5f;
+    }
+    if (tGrip == s.lastGrip && tBrake == s.lastBrake && tMass == s.lastMass && tCap == s.lastCap && tSteer == s.lastSteer) return;
+    vehicleHandlingReset(veh);
+    if (tGrip > 0.0f) vehicleHandlingSet(veh, VH_HANDLING_GRIP, tGrip);
+    if (tBrake > 0.0f) vehicleHandlingSet(veh, VH_HANDLING_BRAKE_FORCE, tBrake);
+    if (tMass > 0.0f) vehicleHandlingSet(veh, VH_HANDLING_MASS, tMass);
+    if (tCap > 0.0f) vehicleHandlingSet(veh, VH_HANDLING_SPEED_CAP, tCap);
+    if (tSteer > 0.0f) vehicleHandlingSet(veh, VH_HANDLING_STEERING_LOCK, tSteer);
+    s.lastGrip = tGrip;
+    s.lastBrake = tBrake;
+    s.lastMass = tMass;
+    s.lastCap = tCap;
+    s.lastSteer = tSteer;
+}
+
+bool paintVehicle(int slot, uint32_t rgb) {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    return vehiclePaintNearest(veh, slot, rgb, nullptr, nullptr, nullptr) != 0;
+}
+
+void nitrousTick(Entity veh, bool on) {
+    static Entity s_veh{};
+    static bool s_fitted = false, s_cap = false;
+    static ULONGLONG next = 0;
+    if (!on) {
+        next = 0;
+        return;
+    }
+    if (!exists(veh)) return;
+    if (veh != s_veh) {
+        s_veh = veh;
+        s_fitted = false;
+        s_cap = false;
+        next = 0;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (now < next) return;
+    next = now + 250;
+    constexpr uint64_t N_HAS_NITROUS = 0xCAC43A3DF62352DDULL;
+    constexpr uint64_t N_NITROUS_LEVEL = 0xF8608BD96BB7A1E7ULL;
+    constexpr uint64_t N_NITROUS_CAPACITY = 0x20040CD6E8318D64ULL;
+    if (!nativeExists(N_HAS_NITROUS)) return;
+    if (!callNative<bool>(N_HAS_NITROUS, veh)) {
+        if (!s_fitted) {
+            addVehiclePart(veh, 0x587B20F4u);
+            s_fitted = true;
+            return;
+        }
+        if (!s_cap && nativeExists(N_NITROUS_CAPACITY)) {
+            callNative<void>(N_NITROUS_CAPACITY, veh, 100.0f);
+            s_cap = true;
+        }
+    }
+    if (nativeExists(N_NITROUS_LEVEL)) callNative<void>(N_NITROUS_LEVEL, veh, 1.0f);
+}
+
+bool removeTrackerFrom(Entity veh) {
+    if (!exists(veh)) return false;
+    static const uint32_t kTrackers[] = {0x8BC8BE8Du, 0x3A402C7Eu, 0xBCD8A25Fu, 0x6CFDDD3Eu, 0x2147F71Cu};
+    uint32_t parts[256] = {};
+    const int n = getVehicleParts(veh, parts, 256);
+    bool removed = false;
+    if (n > 0) {
+        for (int i = 0; i < n; ++i) {
+            for (uint32_t t : kTrackers) {
+                if (parts[i] == t) {
+                    if (removeVehiclePart(veh, t)) removed = true;
+                }
+            }
+        }
+    }
+    constexpr uint64_t N_REMOVE_PART = 0xBAF45734DD937C4EULL;
+    if (nativeExists(N_REMOVE_PART)) {
+        callNative<void>(N_REMOVE_PART, veh, static_cast<uint64_t>(0x8C570222u));
+        removed = true;
+    }
+    return removed;
+}
+
+bool removeTracker() { return removeTrackerFrom(playerVehicle()); }
+
+bool addMoney(int64_t amount) { return moneyAdd(VH_MONEY_WALLET, amount) != 0; }
+
+bool addMoneyTo(int which, int64_t amount) { return moneyAdd(which, amount) != 0; }
+
+void setSiren(Entity veh, bool on) {
+    if (!exists(veh)) return;
+    callNative<void>(N_SET_VEHICLE_SIREN, veh, on);
+}
+
+void brakeTick(Entity veh, int brakeMode) {
+    static ULONGLONG lastMs = 0;
+    const float kMult[] = {1.0f, 2.0f, 3.0f, 5.0f, 10.0f, 0.0f};
+    if (brakeMode <= 0 || brakeMode > 5) {
+        lastMs = 0;
+        return;
+    }
+    if (!exists(veh) || !keyIsDown('S')) {
+        lastMs = GetTickCount64();
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    const ULONGLONG step = lastMs ? now - lastMs : 0;
+    lastMs = now;
+    if (step == 0 || step > 250) return;
+    if (callNative<bool>(N_IS_ENTITY_IN_AIR, veh)) return;
+    const Vector3 vel = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, veh, false);
+    const Vector3 fwd = callNative<Vector3>(N_GET_ENTITY_FORWARD_VECTOR, veh);
+    const float ahead = vel.x * fwd.x + vel.y * fwd.y;
+    const float ground = std::sqrt(vel.x * vel.x + vel.y * vel.y);
+    if (ahead < 1.0f || ground < 1.0f) return;
+    float keep = 0.0f;
+    if (kMult[brakeMode] > 0.0f) {
+        const float dt = step > 100 ? 0.1f : static_cast<float>(step) / 1000.0f;
+        const float dv = (kMult[brakeMode] - 1.0f) * 8.0f * dt;
+        keep = ground > dv ? (ground - dv) / ground : 0.0f;
+    }
+    Vector3 nv = vel;
+    nv.x = vel.x * keep;
+    nv.y = vel.y * keep;
+    callNative<void>(N_SET_ENTITY_VELOCITY, veh, nv);
+}
+
+float vehicleSpeed(Entity veh) {
+    if (!exists(veh)) return 0.0f;
+    return callNative<float>(N_GET_ENTITY_SPEED, veh);
+}
+
+bool refuelVehicle() {
+    Entity veh = playerVehicle();
+    constexpr uint64_t N_FUEL_SET_LEVEL = 0x27AF2B2CB362AC7BULL;
+    if (!exists(veh) || !nativeExists(N_FUEL_SET_LEVEL)) return false;
+    callNative<void>(N_FUEL_SET_LEVEL, veh, 1.0f);
+    return true;
+}
+
+bool setFuelMinimum(Entity veh, float fraction) {
+    constexpr uint64_t N_FUEL_SET_MIN = 0x6B5AE56CDDA2D72AULL;
+    if (!exists(veh) || !nativeExists(N_FUEL_SET_MIN)) return false;
+    callNative<void>(N_FUEL_SET_MIN, veh, fraction);
+    return true;
+}
+
+bool unlockVehicle() { return unlockVehicleEntity(playerVehicle()); }
+
+bool autoDriveToWaypoint(float speedMps) {
+    Entity me = playerPed();
+    Entity veh = playerVehicle();
+    if (!exists(me) || !exists(veh)) return false;
+    if (!callNative<bool>(N_IS_WAYPOINT_ACTIVE)) return false;
+    const Vector3 wp = callNative<Vector3>(N_GET_WAYPOINT_COORDS);
+    const Vector3 at = coords(veh);
+    Vector3 dest = wp;
+    // Car drive tasks keep to roads. Aim at the road node nearest the waypoint.
+    constexpr uint64_t N_CLOSEST_NODE = 0x34DBCCABDC3002B3ULL;
+    if (nativeExists(N_CLOSEST_NODE)) {
+        float bestD = 120.0f;
+        for (float z : {wp.z, at.z}) {
+            alignas(16) float pos[8] = {};
+            alignas(16) float hdg[4] = {};
+            const Vector3 probe{wp.x, wp.y, z, 0.0f};
+            if (!callNative<bool>(N_CLOSEST_NODE, probe, pos, hdg, 1, 3.0f, false)) continue;
+            if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2])) continue;
+            const float d = std::hypot(pos[0] - wp.x, pos[1] - wp.y);
+            if (d < bestD) {
+                bestD = d;
+                dest = Vector3{pos[0], pos[1], pos[2], 0.0f};
+            }
+        }
+    }
+    constexpr uint64_t N_DRIVE_TO_COORD = 0x9A6288581D5D55D0ULL;
+    constexpr uint64_t N_CRUISE_SPEED = 0x82CE26F7A3647B42ULL;
+    constexpr uint64_t N_DRIVE_STYLE = 0x827750982531E41CULL;
+    constexpr uint64_t N_DRIVER_ABILITY = 0xFBD03A3C4E6A0057ULL;
+    constexpr uint64_t N_DRIVER_AGGRESSION = 0x35EFB1C358CE09F7ULL;
+    constexpr uint64_t N_CLEAR_TASKS = 0xE9500D321E10C3EDULL;
+    if (!nativeExists(N_DRIVE_TO_COORD)) return false;
+    if (nativeExists(N_CLEAR_TASKS)) callNative<void>(N_CLEAR_TASKS, me, false, false);
+    if (nativeExists(N_DRIVER_ABILITY)) callNative<void>(N_DRIVER_ABILITY, me, 1.0f);
+    if (nativeExists(N_DRIVER_AGGRESSION)) callNative<void>(N_DRIVER_AGGRESSION, me, 0.5f);
+    const float speed = speedMps > 1.0f ? speedMps : 25.0f;
+    const int flags = 786603;  // Calm: keeps to its lane and stops at lights
+    callNative<void>(N_DRIVE_TO_COORD, me, veh, dest, speed, 1, 0, flags, 7.5f, -1.0f);
+    if (nativeExists(N_DRIVE_STYLE)) callNative<void>(N_DRIVE_STYLE, me, static_cast<uint32_t>(flags));
+    if (nativeExists(N_CRUISE_SPEED)) callNative<void>(N_CRUISE_SPEED, me, speed);
+    return true;
+}
+
+bool autoDriveCruise(float speedMps) {
+    Entity me = playerPed();
+    Entity veh = playerVehicle();
+    if (!exists(me) || !exists(veh)) return false;
+    constexpr uint64_t N_WANDER = 0x62CC82FFB7FEBD6AULL;
+    constexpr uint64_t N_CRUISE_SPEED = 0x82CE26F7A3647B42ULL;
+    constexpr uint64_t N_DRIVER_ABILITY = 0xFBD03A3C4E6A0057ULL;
+    if (!nativeExists(N_WANDER)) return false;
+    if (nativeExists(N_DRIVER_ABILITY)) callNative<void>(N_DRIVER_ABILITY, me, 1.0f);
+    const float speed = speedMps > 1.0f ? speedMps : 25.0f;
+    callNative<void>(N_WANDER, me, veh, speed, static_cast<uint32_t>(786603), false);
+    if (nativeExists(N_CRUISE_SPEED)) callNative<void>(N_CRUISE_SPEED, me, speed);
+    return true;
+}
+
+bool stopAutoDrive() {
+    Entity me = playerPed();
+    constexpr uint64_t N_CLEAR_TASKS = 0xE9500D321E10C3EDULL;
+    if (!exists(me) || !nativeExists(N_CLEAR_TASKS)) return false;
+    callNative<void>(N_CLEAR_TASKS, me, false, false);
+    return true;
+}
+
+bool refillFocus() {
+    Entity ped = playerPed();
+    constexpr uint64_t N_FOCUS_ENABLED = 0xA062B76B21937A68ULL;
+    constexpr uint64_t N_CHARGE_FOCUS = 0x8C63A2329E25363CULL;
+    constexpr uint64_t N_FOCUS_AMOUNT = 0xCB46515410D66217ULL;
+    if (!exists(ped) || !nativeExists(N_FOCUS_ENABLED) || !nativeExists(N_CHARGE_FOCUS) ||
+        !nativeExists(N_FOCUS_AMOUNT))
+        return false;
+    if (!callNative<bool>(N_FOCUS_ENABLED, ped, 0)) return false;
+    float was = callNative<float>(N_FOCUS_AMOUNT, ped, 0);
+    for (int i = 0; i < 12; ++i) {
+        callNative<void>(N_CHARGE_FOCUS, ped, 0, 100.0f, true, false);
+        const float now = callNative<float>(N_FOCUS_AMOUNT, ped, 0);
+        if (now <= was + 0.01f) break;
+        was = now;
+    }
+    return true;
+}
+
+bool setGravityLevel(int level) {
+    constexpr uint64_t N_SET_GRAVITY = 0x469B4D7149A5CD26ULL;
+    if (!nativeExists(N_SET_GRAVITY)) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            logGame("gravity: SET_GRAVITY_LEVEL native not found in this game build");
+        }
+        return false;
+    }
+    callNative<void>(N_SET_GRAVITY, level);
+    return true;
+}
+
+void setRandomPolice(bool on) {
+    constexpr uint64_t N_RANDOM_COPS = 0xFDB2AC92EFD1974DULL;
+    if (!nativeExists(N_RANDOM_COPS)) return;
+    callNative<void>(N_RANDOM_COPS, on ? 0 : 1);  // native takes TRUE to allow random police
+}
+
+// Fallback gravity done by the menu itself, since SET_GRAVITY_LEVEL has no visible effect in this game build.
+// While you (or the car you drive) are in the air, part of the downward pull is taken away:
+// Low keeps 55%, Very Low 25%, None 8%. Jumping goes higher and falling is slower.
+void gravityTick(Entity ped, int level, float dt) {
+    if (level <= 0 || level > 3) return;
+    if (!exists(ped)) return;
+    const float scale = level == 1 ? 0.55f : (level == 2 ? 0.25f : 0.08f);
+    Entity target = playerVehicle();
+    if (!exists(target)) target = ped;
+    if (!callNative<bool>(N_IS_ENTITY_IN_AIR, target)) return;
+    Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, target, false);
+    v.z += (1.0f - scale) * 9.81f * dt;
+    callNative<void>(N_SET_ENTITY_VELOCITY, target, v);
+}
+
+void applyDensity(float trafficMult, float pedMult) {
+    constexpr uint64_t N_VEH_DENSITY = 0x03D84ECC9F9C8B14ULL;
+    constexpr uint64_t N_RAND_VEH_DENSITY = 0x6F1E15F3E06E2BBBULL;
+    constexpr uint64_t N_PARKED_DENSITY = 0xC729E2B501205689ULL;
+    constexpr uint64_t N_PED_DENSITY = 0x20E10293D13ADD21ULL;
+    constexpr uint64_t N_SCENARIO_PED_DENSITY = 0x5E3FC76785AA9EBCULL;
+    constexpr uint64_t N_AMBIENT_PED_DENSITY = 0x1DF591DA54F2AAC0ULL;
+    if (trafficMult >= 0.0f) {
+        if (nativeExists(N_VEH_DENSITY)) callNative<void>(N_VEH_DENSITY, trafficMult);
+        if (nativeExists(N_RAND_VEH_DENSITY)) callNative<void>(N_RAND_VEH_DENSITY, trafficMult);
+        if (nativeExists(N_PARKED_DENSITY)) callNative<void>(N_PARKED_DENSITY, trafficMult);
+    }
+    if (pedMult >= 0.0f) {
+        if (nativeExists(N_PED_DENSITY)) callNative<void>(N_PED_DENSITY, pedMult);
+        if (nativeExists(N_SCENARIO_PED_DENSITY)) callNative<void>(N_SCENARIO_PED_DENSITY, pedMult);
+        if (nativeExists(N_AMBIENT_PED_DENSITY)) callNative<void>(N_AMBIENT_PED_DENSITY, pedMult);
+    }
+}
+
+bool teleportToPos(Vector3 p) {
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, p);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+}  // namespace game
