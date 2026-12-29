@@ -93,6 +93,22 @@ int g_speedUnitIndex = 0;
 bool g_jumpForward = false;
 bool g_explosiveLanding = false;
 int g_autoSpeedIndex = 1;
+bool g_noRecoil = false;
+bool g_firstPerson = false;
+bool g_sirenTraffic = false;
+bool g_rainbowPaint = false;
+int g_screenEffectIndex = 0;
+bool g_recoilWarned = false;
+bool g_effectApplied = false;
+bool g_firstPersonApplied = false;
+ULONGLONG g_firstPersonNext = 0;
+ULONGLONG g_recoilNext = 0;
+ULONGLONG g_rainbowNext = 0;
+ULONGLONG g_effectNext = 0;
+int g_rainbowIdx = 0;
+uint32_t g_recoilWeapons[16] = {};
+int g_recoilCount = 0;
+Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
 
@@ -205,6 +221,10 @@ constexpr int kPaintCount = 12;
 const char* const kVJumpNames[] = {"1 m", "2 m", "3 m", "5 m", "8 m", "10 m"};
 const float kVJumpVals[] = {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 10.0f};
 constexpr int kVJumpCount = 6;
+
+const char* const kEffectNames[] = {"Off", "Night Vision", "Drunk", "Underwater"};
+const char* const kEffectKeys[] = {"", "EquipmentNightVision", "drunk", "underwater"};
+constexpr int kEffectCount = 4;
 
 // ---- Globals --------------------------------------------------------------
 HMODULE g_module = nullptr;
@@ -364,6 +384,11 @@ void saveSettings() {
                  "saved_y=%d\n"
                  "saved_z=%d\n"
                  "money_amount=%d\n"
+                 "no_recoil=%d\n"
+                 "first_person=%d\n"
+                 "siren_traffic=%d\n"
+                 "rainbow_paint=%d\n"
+                 "screen_effect=%d\n"
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
@@ -385,6 +410,8 @@ void saveSettings() {
                  g_jumpForward ? 1 : 0, g_explosiveLanding ? 1 : 0, g_autoSpeedIndex,
                  g_hasSavedPos ? 1 : 0, static_cast<int>(g_savedPosX * 100.0f), static_cast<int>(g_savedPosY * 100.0f),
                  static_cast<int>(g_savedPosZ * 100.0f), g_moneyIndex,
+                 g_noRecoil ? 1 : 0, g_firstPerson ? 1 : 0, g_sirenTraffic ? 1 : 0, g_rainbowPaint ? 1 : 0,
+                 g_screenEffectIndex,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB);
     std::fclose(f);
@@ -471,6 +498,11 @@ void loadSettings() {
         else if (std::strcmp(key, "saved_y") == 0) g_savedPosY = static_cast<float>(value) / 100.0f;
         else if (std::strcmp(key, "saved_z") == 0) g_savedPosZ = static_cast<float>(value) / 100.0f;
         else if (std::strcmp(key, "money_amount") == 0) g_moneyIndex = value;
+        else if (std::strcmp(key, "no_recoil") == 0) g_noRecoil = value != 0;
+        else if (std::strcmp(key, "first_person") == 0) g_firstPerson = value != 0;
+        else if (std::strcmp(key, "siren_traffic") == 0) g_sirenTraffic = value != 0;
+        else if (std::strcmp(key, "rainbow_paint") == 0) g_rainbowPaint = value != 0;
+        else if (std::strcmp(key, "screen_effect") == 0) g_screenEffectIndex = value;
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
@@ -509,6 +541,7 @@ void loadSettings() {
     if (g_pedsIndex < 0 || g_pedsIndex >= kDensityCount) g_pedsIndex = 4;
     if (g_speedUnitIndex < 0 || g_speedUnitIndex >= kSpeedUnitCount) g_speedUnitIndex = 0;
     if (g_autoSpeedIndex < 0 || g_autoSpeedIndex >= kAutoSpeedCount) g_autoSpeedIndex = 1;
+    if (g_screenEffectIndex < 0 || g_screenEffectIndex >= kEffectCount) g_screenEffectIndex = 0;
 }
 
 // ---- Actions --------------------------------------------------------------
@@ -925,12 +958,29 @@ void actTeleportForward() {
     setStatus(game::teleportForward() ? "Moved forward 6 m." : "No player.");
 }
 
+void recoilApply(Entity ped);
+void recoilClear();
+void applyEffect(bool announce);
+void sirenTrafficRelease();
+
 void actResetToggles() {
     g_god = g_neverWanted = g_infiniteAmmo = g_noRagdoll = g_stamina = g_invisible = false;
     g_policeIgnore = g_lockWanted = g_healthRegen = g_noEject = g_freezePlayer = false;
     g_everyoneIgnore = false;
     g_superJump = false;
     game::resetSuperJump();
+    if (g_noRecoil) recoilClear();
+    g_noRecoil = false;
+    if (g_firstPerson) cameraViewModeSet(-1);
+    g_firstPerson = false;
+    g_firstPersonApplied = false;
+    if (g_sirenTraffic) sirenTrafficRelease();
+    g_sirenTraffic = false;
+    g_rainbowPaint = false;
+    if (g_screenEffectIndex != 0) {
+        g_screenEffectIndex = 0;
+        applyEffect(false);
+    }
     if (g_noclip) noclipStop();
     g_noclip = false;
     g_powerIndex = g_topSpeedIndex = g_brakeIndex = g_gripIndex = 0;
@@ -993,6 +1043,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("God Mode", &g_god));
         page.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
         page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
+        page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
         page.items.push_back(MenuItem::makeToggle("No Ragdoll", &g_noRagdoll));
         page.items.push_back(MenuItem::makeToggle("No Vehicle Ejection", &g_noEject));
         page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
@@ -1032,6 +1083,7 @@ void buildMenu() {
         MenuPage page;
         page.name = "MOVEMENT";
         page.items.push_back(MenuItem::makeToggle("Noclip", &g_noclip));
+        page.items.push_back(MenuItem::makeToggle("First Person View", &g_firstPerson));
         page.items.push_back(MenuItem::makeChoice("Run Speed", &g_runSpeedIndex, kRunNames, kRunCount));
         page.items.push_back(MenuItem::makeToggle("Super Jump", &g_superJump));
         page.items.push_back(MenuItem::makeChoice("Jump Height", &g_jumpHeightIndex, kJumpNames, kJumpCount));
@@ -1093,7 +1145,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeChoice("Paint Primary", &g_paintPrimaryIndex, kPaintNames, kPaintCount));
         page.items.push_back(MenuItem::makeChoice("Paint Secondary", &g_paintSecondaryIndex, kPaintNames, kPaintCount));
         page.items.push_back(MenuItem::makeToggle("Police Siren", &g_siren));
+        page.items.push_back(MenuItem::makeToggle("Siren Stops Traffic", &g_sirenTraffic));
         page.items.push_back(MenuItem::makeToggle("Unlimited Nitrous", &g_nitrous));
+        page.items.push_back(MenuItem::makeToggle("Rainbow Paint", &g_rainbowPaint));
         vehicle.pages.push_back(page);
     }
     {
@@ -1137,6 +1191,7 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
     world.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
     world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
+    world.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
     g_menu.push_back(world);
 
     MenuCategory system;
@@ -1175,6 +1230,82 @@ void buildMenu() {
     g_menu.push_back(credits);
 }
 
+void recoilApply(Entity ped) {
+    VhAmmo ammo[8];
+    int n = pedAmmo(ped, ammo, 8);
+    if (n <= 0) return;
+    if (n > 8) n = 8;
+    bool changed = false;
+    for (int i = 0; i < n; ++i) {
+        const uint32_t w = ammo[i].weapon;
+        if (!w) continue;
+        bool known = false;
+        for (int j = 0; j < g_recoilCount; ++j) {
+            if (g_recoilWeapons[j] == w) {
+                known = true;
+                break;
+            }
+        }
+        if (known) continue;
+        BOOL ok = weaponStatSet(w, "accuracy_spread", 0.0f);
+        if (weaponStatSet(w, "recoil_accuracy_max", 0.0f)) ok = TRUE;
+        if (weaponStatSet(w, "recoil_error_time", 0.0f)) ok = TRUE;
+        if (weaponStatSet(w, "recoil_recovery_rate", 100.0f)) ok = TRUE;
+        if (ok) {
+            if (g_recoilCount < 16) g_recoilWeapons[g_recoilCount++] = w;
+            changed = true;
+        } else if (!g_recoilWarned) {
+            g_recoilWarned = true;
+            appendLog("recoil: weaponStatSet refused by this game build");
+        }
+    }
+    if (changed) {
+        char msg[128];
+        std::snprintf(msg, sizeof(msg), "recoil: aim stats set on current weapons (%d tracked)", g_recoilCount);
+        appendLog(msg);
+    }
+}
+
+void recoilClear() {
+    static const char* const kAimStats[] = {"accuracy_spread", "recoil_accuracy_max", "recoil_error_time", "recoil_recovery_rate"};
+    for (int j = 0; j < g_recoilCount; ++j) {
+        for (int k = 0; k < 4; ++k) weaponStatClear(g_recoilWeapons[j], kAimStats[k]);
+    }
+    if (g_recoilCount > 0) appendLog("recoil: aim stats put back");
+    g_recoilCount = 0;
+}
+
+void applyEffect(bool announce) {
+    if (g_screenEffectIndex <= 0) {
+        timecycleClear();
+        g_effectApplied = false;
+        appendLog("effect: cleared");
+        if (announce) setStatus("Screen effect: Off.");
+        return;
+    }
+    const char* key = kEffectKeys[g_screenEffectIndex];
+    const uint32_t h = pu::joaatHash(pu::lowerAscii(key).c_str());
+    const BOOL ok = timecycleSet(h, 1.0f);
+    g_effectApplied = ok != FALSE;
+    char msg[128];
+    std::snprintf(msg, sizeof(msg), "effect: %s (0x%08X) %s", key, h, ok ? "set" : "refused");
+    appendLog(msg);
+    if (announce) {
+        if (ok) {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "Screen effect: %s.", kEffectNames[g_screenEffectIndex]);
+            setStatus(buf);
+        } else {
+            setStatus("Screen effect is not available on this game build.");
+        }
+    }
+}
+
+void sirenTrafficRelease() {
+    if (game::exists(g_trafficVeh)) vehicleSirenTraffic(g_trafficVeh, FALSE);
+    g_trafficVeh = {};
+}
+
 void onToggleChanged(const MenuItem& it, bool on) {
     Entity ped = game::playerPed();
     const bool hasPed = game::exists(ped);
@@ -1187,6 +1318,37 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_infiniteAmmo) {
         if (hasPed) game::setInfiniteAmmo(ped, on);
         setStatus(on ? "Infinite Ammo on." : "Infinite Ammo off.");
+    } else if (it.toggle == &g_noRecoil) {
+        if (on) {
+            g_recoilWarned = false;
+            g_recoilNext = 0;
+            if (hasPed) recoilApply(ped);
+            appendLog("recoil: on");
+            setStatus("No Recoil on. The weapon in your hands gets less spread and recoil.");
+        } else {
+            recoilClear();
+            appendLog("recoil: off");
+            setStatus("No Recoil off.");
+        }
+    } else if (it.toggle == &g_firstPerson) {
+        if (on) {
+            const BOOL ok = cameraViewModeSet(2);
+            if (!ok) {
+                g_firstPerson = false;
+                g_firstPersonApplied = false;
+                appendLog("first_person: cameraViewModeSet(2) refused");
+                setStatus("First Person View is not available on this game build.");
+            } else {
+                g_firstPersonApplied = true;
+                appendLog("first_person: on");
+                setStatus("First Person View on.");
+            }
+        } else {
+            cameraViewModeSet(-1);
+            g_firstPersonApplied = false;
+            appendLog("first_person: off");
+            setStatus("First Person View off.");
+        }
     } else if (it.toggle == &g_noRagdoll) {
         if (hasPed) game::setNoRagdoll(ped, on);
         setStatus(on ? "No Ragdoll on." : "No Ragdoll off.");
@@ -1247,6 +1409,19 @@ void onToggleChanged(const MenuItem& it, bool on) {
         setStatus(on ? "Always Clean on." : "Always Clean off.");
     } else if (it.toggle == &g_nitrous) {
         setStatus(on ? "Unlimited Nitrous on." : "Unlimited Nitrous off.");
+    } else if (it.toggle == &g_sirenTraffic) {
+        if (on) {
+            appendLog("traffic_stops: on");
+            setStatus("Siren Stops Traffic on. Cars ahead will give way and stop.");
+        } else {
+            sirenTrafficRelease();
+            appendLog("traffic_stops: off");
+            setStatus("Siren Stops Traffic off.");
+        }
+    } else if (it.toggle == &g_rainbowPaint) {
+        if (on) g_rainbowNext = 0;
+        appendLog(on ? "rainbow: on" : "rainbow: off");
+        setStatus(on ? "Rainbow Paint on." : "Rainbow Paint off.");
     } else if (it.toggle == &g_siren) {
         Entity veh = game::playerVehicle();
         if (on) {
@@ -1367,6 +1542,8 @@ void onChoiceChanged(const MenuItem& it) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Custom color: R %d, G %d, B %d.", g_uiCustomR, g_uiCustomG, g_uiCustomB);
         setStatus(buf);
+    } else if (it.choice == &g_screenEffectIndex) {
+        applyEffect(true);
     }
 }
 
@@ -1667,6 +1844,26 @@ void tickApply() {
     }
     static ULONGLONG nextSlowTick = 0;
     const ULONGLONG now = GetTickCount64();
+    if (g_sirenTraffic) {
+        Entity cur = game::exists(tuneVeh) ? tuneVeh : Entity{};
+        if (g_trafficVeh.valid() && g_trafficVeh != cur) sirenTrafficRelease();
+        if (game::exists(cur) && cur != g_trafficVeh) {
+            if (vehicleSirenTraffic(cur, TRUE)) {
+                g_trafficVeh = cur;
+                appendLog("traffic_stops: on for current vehicle");
+            }
+        }
+    } else if (g_trafficVeh.valid()) {
+        sirenTrafficRelease();
+    }
+    if (g_rainbowPaint && game::exists(tuneVeh) && now >= g_rainbowNext) {
+        g_rainbowNext = now + 400;
+        g_rainbowIdx = 1 + (g_rainbowIdx % (kPaintCount - 1));
+        const uint32_t rgb = kPaintRgb[g_rainbowIdx];
+        game::paintVehicle(1, rgb);
+        game::paintVehicle(2, rgb);
+        game::paintVehicle(3, rgb);
+    }
     if (now >= nextSlowTick) {
         nextSlowTick = now + 500;
         if (g_healthRegen) {
@@ -1683,6 +1880,18 @@ void tickApply() {
         if (g_autoRepair && game::vehicleDamaged()) game::repairVehicle();
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
+        if (g_noRecoil) recoilApply(ped);
+        if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
+            g_effectNext = now + 2000;
+            applyEffect(false);
+        }
+        if (g_firstPerson && !g_firstPersonApplied && now >= g_firstPersonNext) {
+            g_firstPersonNext = now + 2000;
+            if (cameraViewModeSet(2)) {
+                g_firstPersonApplied = true;
+                appendLog("first_person: applied on load");
+            }
+        }
         if (g_infiniteFuel) {
             Entity fv = game::playerVehicle();
             if (g_fuelVeh.valid() && (!game::exists(g_fuelVeh) || g_fuelVeh != fv)) {

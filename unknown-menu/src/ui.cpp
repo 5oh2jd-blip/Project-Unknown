@@ -57,7 +57,7 @@ const Theme kThemes[] = {{0xE53935FF, 0x8E1F1CFF}, {0x2F7BFFFF, 0x1B3F8CFF}, {0x
                          {0x38BDF8FF, 0x1B5F80FF}, {0xFF5C8AFF, 0x8A2445FF}, {0xF5F5F5FF, 0x8A8A8AFF}};
 constexpr int kThemePresets = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
 constexpr int kThemeCount = kThemePresets + 1;  // last entry is Custom
-const float kScales[] = {0.88f, 1.0f, 1.10f, 1.22f};
+const float kScales[] = {0.97f, 1.10f, 1.21f, 1.34f};
 constexpr int kSizeCount = static_cast<int>(sizeof(kScales) / sizeof(kScales[0]));
 
 // Base layout at Medium size.

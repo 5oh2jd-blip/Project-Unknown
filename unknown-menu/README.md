@@ -219,4 +219,13 @@ helper scripts for this game build.
 - Add Money and Remove Money now use VISE's money native (`VISE::_ADD_CASH`). It changes the wallet item and updates the game's money display (HUD, map and wheel menu). Add stops at the $20,000 wallet cap. Remove goes down to $0. The old direct edit stays as a fallback.
 - Remove from BuckMe now uses VISE's bank debit (`VISE::_BANK_DEBIT`). It books the game's own remove transaction, so the game counts the new balance and later bank payments still work. The old direct edit stays as a fallback.
 - Update results now show as a big message across the middle of the screen, even when the menu is closed. After an install the game waits 5 seconds before it closes, so the message can be read.
-- Works with VISE 1.2.1. VISE 1.2.0 showed "out of date" in the game; the game folder now has VISE 1.2.1.
+- Needs VISE 1.2.1 or later.
+
+## Version 0.9.22 (bigger menu, combat, camera, traffic, effects)
+- Menu is about 10% bigger at every size setting (Small, Medium, Large, X Large).
+- New: No Recoil toggle (PLAYER > MAIN). Lowers spread and recoil bloom and speeds up aim recovery for the weapon in your hands.
+- New: First Person View toggle (PLAYER > MOVEMENT). Forces first person on foot until you turn it off.
+- New: Siren Stops Traffic toggle (VEHICLE > MODS). Cars ahead give way and stop as if your siren were on.
+- New: Rainbow Paint toggle (VEHICLE > MODS). Cycles the paint color of the car you drive.
+- New: Screen Effect choice (WORLD): Off, Night Vision, Drunk, Underwater.
+- All new options are saved in `settings.ini`.
