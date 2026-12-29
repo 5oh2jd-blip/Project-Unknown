@@ -20,6 +20,7 @@
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
+#include "update.h"
 
 float g_uiOffX = 0.0f;
 float g_uiOffY = 0.0f;
@@ -554,6 +555,22 @@ void actStoryCash() {
     setStatus(addStoryCash() ? "Cash cheat added $250,000." : "Could not run the cash cheat.");
 }
 
+void actCheckUpdate() {
+    if (update::busy() || !update::checkAsync()) {
+        setStatus("An update task is already running.");
+        return;
+    }
+    setStatus("Checking GitHub for updates...");
+}
+
+void actInstallUpdate() {
+    if (update::busy() || !update::installAsync()) {
+        setStatus("An update task is already running.");
+        return;
+    }
+    setStatus("Downloading and installing update...");
+}
+
 void actRefillAmmo() {
     char buf[96];
     const int n = game::refillAmmo(game::playerPed());
@@ -1081,7 +1098,20 @@ void buildMenu() {
 
     MenuCategory system;
     system.name = "SYSTEM";
-    system.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
+    {
+        MenuPage page;
+        page.name = "MAIN";
+        page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
+        page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
+        system.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "UPDATE";
+        page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
+        page.items.push_back(MenuItem::makeAction("Download & Install Update", actInstallUpdate));
+        system.pages.push_back(page);
+    }
     g_menu.push_back(system);
 
     MenuCategory menuSettings;
@@ -1640,6 +1670,7 @@ void initOnce() {
     g_dataDir += L"Project Unknown\\";
     CreateDirectoryW(g_dataDir.c_str(), nullptr);
     g_settingsPath = g_dataDir + L"settings.ini";
+    update::init(path, g_dataDir);
 
     loadSettings();
     buildMenu();
@@ -1680,6 +1711,7 @@ void scriptMain() {
         pollPad();
         processKeys();
         tickApply();
+        if (const char* updateMsg = update::tick()) setStatus(updateMsg);
         // Keep the game from reading keyboard, pad navigation and mouse while open.
         inblock::tick(g_state.open);
         gi::tick(g_state.open);

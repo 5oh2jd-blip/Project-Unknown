@@ -2,6 +2,7 @@
 // Coordinates are 0..1 of the window: x and width of the width, y and height
 // of the height. Colours are 0xRRGGBBAA.
 #include "menu.h"
+#include "version.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -726,7 +727,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         textFit(status, rx, footerTop + 0.0295f * S, 0.0084f * S, rw * 0.62f,
                 (accent & 0xFFFFFF00u) | alpha, 0);
     }
-    textFit("Project Unknown 0.9", rx + rw, footerTop + 0.0300f * S, 0.0068f * S, rw * 0.34f,
+    textFit("Project Unknown " PU_VERSION, rx + rw, footerTop + 0.0300f * S, 0.0068f * S, rw * 0.34f,
             C_MUTED, 2);
 
     // Model name entry popup (Spawn by Model Name).

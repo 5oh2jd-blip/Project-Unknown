@@ -174,3 +174,9 @@ helper scripts for this game build.
 - Add to BuckMe: tries ViceHook's deposit first, then the game's own bank transaction (the same way the old menu adds to BuckMe). It logs before/after balance and a code.
 - Remove from BuckMe: changes the bank item amount directly through the game's currency item list (signature-checked, SEH-guarded, keeps at least $1) because ViceHook cannot take money out of the bank.
 - BuckMe actions log details to menu.log (lines that start with bank:).
+
+## Version 0.9.14 (in-game updater)
+- SYSTEM is now paged: SYSTEM > MAIN has Check for Updates at the top and Reset All Toggles, and SYSTEM > UPDATE has Check for Updates and Download & Install Update.
+- Check for Updates reads the latest GitHub release of 5oh2jd-blip/Project-Unknown and compares its tag with the installed version. It shows "Update found! Download now!" or "No update needed."
+- Download & Install Update downloads ProjectUnknown-<version>.zip from the latest release, unpacks it, copies the data files into plugins\Project Unknown\, renames the loaded plugin to ProjectUnknown.asi.old, and moves the new plugin into plugins\ProjectUnknown.asi. Restart the game to use the new version. Settings are not touched. If the version is already the latest, it reinstalls it.
+- The footer now shows the exact version (0.9.14).
