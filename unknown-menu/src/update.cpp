@@ -1,5 +1,5 @@
 // Project Unknown - in-game update check and installer.
-// Reads the latest release of https://github.com/5oh2jd-blip/Project-Unknown with WinHTTP.
+// Reads the latest release of https://github.com/whosjono/Project-Unknown with WinHTTP.
 // The install asset is ProjectUnknown-<version>.zip (ProjectUnknown.asi + Project Unknown\ folder).
 // The current ASI is renamed to .old and the new one is moved into its place; the new data files are copied
 // over the data folder. Settings are not touched. A game restart loads the new ASI.
@@ -19,8 +19,8 @@ extern void logGame(const char* text);
 namespace update {
 namespace {
 
-const wchar_t* kApiUrl = L"https://api.github.com/repos/5oh2jd-blip/Project-Unknown/releases/latest";
-const wchar_t* kRepoDownloadBase = L"https://github.com/5oh2jd-blip/Project-Unknown/releases/download/";
+const wchar_t* kApiUrl = L"https://api.github.com/repos/whosjono/Project-Unknown/releases/latest";
+const wchar_t* kRepoDownloadBase = L"https://github.com/whosjono/Project-Unknown/releases/download/";
 
 std::wstring g_asiPath;
 std::wstring g_dataDir;

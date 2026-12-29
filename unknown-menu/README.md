@@ -177,6 +177,9 @@ helper scripts for this game build.
 
 ## Version 0.9.14 (in-game updater)
 - SYSTEM is now paged: SYSTEM > MAIN has Check for Updates at the top and Reset All Toggles, and SYSTEM > UPDATE has Check for Updates and Download & Install Update.
-- Check for Updates reads the latest GitHub release of 5oh2jd-blip/Project-Unknown and compares its tag with the installed version. It shows "Update found! Download now!" or "No update needed."
+- Check for Updates reads the latest GitHub release of whosjono/Project-Unknown and compares its tag with the installed version. It shows "Update found! Download now!" or "No update needed."
 - Download & Install Update downloads ProjectUnknown-<version>.zip from the latest release, unpacks it, copies the data files into plugins\Project Unknown\, renames the loaded plugin to ProjectUnknown.asi.old, and moves the new plugin into plugins\ProjectUnknown.asi. Restart the game to use the new version. Settings are not touched. If the version is already the latest, it reinstalls it.
 - The footer now shows the exact version (0.9.14).
+
+## Version 0.9.15 (GitHub name whosjono)
+- GitHub links and the updater now point to whosjono/Project-Unknown (the account was renamed from 5oh2jd-blip).

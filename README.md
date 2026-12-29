@@ -9,11 +9,13 @@ A VISE mod menu for GTA VI 1.0.2.1 (larp-more-better 0.9.x).
 
 See `unknown-menu/README.md` for the build steps, install steps and the version list.
 
-Current version: 0.9.14
+Current version: 0.9.15
+
+GitHub: https://github.com/whosjono/Project-Unknown
 
 ## Credits
 
-Project Unknown - by whos_jono
+Project Unknown - by whos_jono (https://github.com/whosjono)
 
 - **Larp More Better** - https://github.com/larp-more-better/larp-more-better
 - **Kerosene** - https://github.com/ACDevkit/Kerosene
