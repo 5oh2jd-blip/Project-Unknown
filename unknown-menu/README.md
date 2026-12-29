@@ -205,3 +205,9 @@ helper scripts for this game build.
 ## Version 0.9.19 (updater copy fix, auto close)
 - Fixed the updater install: the unpacked plugin is copied with CopyFileW, which works across drives (temp is on C:, the game is on E:). Moving it failed across drives and left the old plugin in place.
 - After an update it says "Update installed! Game will now close, relaunch to enjoy the update!" and closes the game after about 3.5 seconds so the new plugin loads on the next launch.
+
+## Version 0.9.20 (wallet cash, BuckMe to $0, custom theme colors)
+- Add Money and Remove Money now change the wallet cash item directly (with the game's HUD update), the same way BuckMe remove works. Add stops at the $20,000 wallet cap. Remove takes up to the current balance and can go down to $0. Both report the new wallet balance.
+- Remove from BuckMe can now go down to $0 instead of stopping at $1 per stack. It lowers all bank stacks and logs every stack.
+- Theme selector has 8 more presets: Pink, Teal, Indigo, Lime, Magenta, Sky, Rose and White.
+- Theme selector has a Custom entry, with Custom R, Custom G and Custom B choices (0-255 each). The values are saved in settings.ini as ui_r, ui_g and ui_b.

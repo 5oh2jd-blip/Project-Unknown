@@ -20,6 +20,7 @@ extern float g_uiOffX;
 extern float g_uiOffY;
 extern int g_uiSizeIndex;
 extern int g_uiThemeIndex;
+extern int g_uiCustomR, g_uiCustomG, g_uiCustomB;
 extern int g_inputKind;
 extern bool g_textMode;
 extern char g_textBuf[64];
@@ -49,8 +50,11 @@ struct Theme {
 };
 const Theme kThemes[] = {{0xE53935FF, 0x8E1F1CFF}, {0x2F7BFFFF, 0x1B3F8CFF}, {0x2ECC71FF, 0x176B3AFF},
                          {0xA855F7FF, 0x5B2A8AFF}, {0xFF8A1FFF, 0x8A470DFF}, {0x22D3EEFF, 0x116B7AFF},
-                         {0xF2C14EFF, 0x8A6A1CFF}};
-constexpr int kThemeCount = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
+                         {0xF2C14EFF, 0x8A6A1CFF}, {0xFF6FB5FF, 0x8F335CFF}, {0x14B8A6FF, 0x0B5F58FF},
+                         {0x6366F1FF, 0x35378AFF}, {0x9BE03AFF, 0x4C7020FF}, {0xFF2BD6FF, 0x8A126FFF},
+                         {0x38BDF8FF, 0x1B5F80FF}, {0xFF5C8AFF, 0x8A2445FF}, {0xF5F5F5FF, 0x8A8A8AFF}};
+constexpr int kThemePresets = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
+constexpr int kThemeCount = kThemePresets + 1;  // last entry is Custom
 const float kScales[] = {0.88f, 1.0f, 1.10f, 1.22f};
 constexpr int kSizeCount = static_cast<int>(sizeof(kScales) / sizeof(kScales[0]));
 
@@ -303,8 +307,22 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     const float S = kScales[si];
     int ti = g_uiThemeIndex;
     if (ti < 0 || ti >= kThemeCount) ti = 0;
-    const uint32_t accent = kThemes[ti].accent;
-    const uint32_t accentDim = kThemes[ti].accentDim;
+    uint32_t accent, accentDim;
+    if (ti == kThemePresets) {
+        int cr = g_uiCustomR, cg = g_uiCustomG, cb = g_uiCustomB;
+        if (cr < 0) cr = 0;
+        if (cr > 255) cr = 255;
+        if (cg < 0) cg = 0;
+        if (cg > 255) cg = 255;
+        if (cb < 0) cb = 0;
+        if (cb > 255) cb = 255;
+        accent = 0xFF000000u | (static_cast<uint32_t>(cr) << 16) | (static_cast<uint32_t>(cg) << 8) | static_cast<uint32_t>(cb);
+        accentDim = 0xFF000000u | (static_cast<uint32_t>(cr * 55 / 100) << 16) |
+                    (static_cast<uint32_t>(cg * 55 / 100) << 8) | static_cast<uint32_t>(cb * 55 / 100);
+    } else {
+        accent = kThemes[ti].accent;
+        accentDim = kThemes[ti].accentDim;
+    }
 
     // Speedometer HUD: shown while driving, menu open or closed.
     if (showSpeedo) {

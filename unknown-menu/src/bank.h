@@ -12,6 +12,9 @@ struct Result {
 
 // Pay money into BuckMe checking. Tries ViceHook's own deposit first, then the game's bank transaction.
 Result deposit(int64_t amount);
-// Take money out of BuckMe checking by changing the bank item amount. Keeps at least $1.
+// Take money out of BuckMe checking by changing the bank item amounts. Can go down to $0.
 Result withdraw(int64_t amount);
+// Wallet cash: add or remove money by changing the wallet item amount (clamped to the $20,000 cap / current balance).
+Result walletAdd(int64_t amount);
+Result walletRemove(int64_t amount);
 }  // namespace bank

@@ -21,13 +21,16 @@ namespace {
 constexpr uint32_t kGameBuild = 1794606036u;  // Xbox Series 1.0.2.1
 constexpr uint32_t kMoneyItem = 0x7C407083u;  // joaat("currency_cash")
 constexpr uint32_t kBankBucket = 0x545AA73Au; // the bank bucket (BuckMe and savings stacks)
+constexpr uint32_t kWalletBucket = 0x96F2DE61u; // the wallet cash bucket
 constexpr int64_t kBankCap = 999999999LL;
+constexpr int64_t kWalletCap = 20000LL;
 
 constexpr uint64_t kQtyOff = 0x18, kDefOff = 0x38, kDefHashOff = 0x08;
 constexpr uint64_t kInfoRva = 0x0AB56E38;
 constexpr uint64_t kPedHandleOff = 0x9C;
 constexpr uint64_t kEntityFromHandleRva = 0x050AB0D0;
 constexpr uint64_t kBankRva = 0x00B7C910;
+constexpr uint64_t kStashRva = 0x00B7C990, kCashRva = 0x00B7C9E0, kTotalRva = 0x00B7CA30, kHudRva = 0x00B7CA60;
 constexpr uint64_t kReadyRva = 0x00129270;
 constexpr uint64_t kCurrencyDefRva = 0x03338D40;
 constexpr uint64_t kForEachRva = 0x02EB7360;
@@ -51,7 +54,11 @@ constexpr uint32_t kSlotSize = 0x38;
 
 struct Sig { uint32_t rva; uint8_t b[12]; };
 const Sig kSigs[] = {
+    {uint32_t(kHudRva), {0x48, 0x83, 0xEC, 0x48, 0x48, 0x8D, 0x44, 0x24, 0x40, 0x4C, 0x8D, 0x5C}},
     {uint32_t(kBankRva), {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x1D, 0xA5, 0xFD, 0x09, 0x48}},
+    {uint32_t(kStashRva), {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x9D, 0xA4, 0xFD, 0x09, 0x48}},
+    {uint32_t(kCashRva), {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x4D, 0xA4, 0xFD, 0x09, 0x48}},
+    {uint32_t(kTotalRva), {0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0xFD, 0xA3, 0xFD, 0x09, 0x48}},
     {uint32_t(kReadyRva), {0x48, 0x89, 0xD0, 0x48, 0x85, 0xD2, 0x74, 0x0A, 0x89, 0xCA, 0x48, 0x89}},
     {uint32_t(kCurrencyDefRva), {0x56, 0x48, 0x8B, 0x05, 0x58, 0xE8, 0x87, 0x07, 0x48, 0x85, 0xC0, 0x74}},
     {uint32_t(kForEachRva), {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00}},
@@ -97,6 +104,7 @@ struct Purse {
 };
 
 using BalanceFn = int64_t(__fastcall*)();
+using HudFn = void(__fastcall*)(int64_t, int64_t, int64_t, int64_t);
 using ReadyFn = uint32_t(__fastcall*)(uint32_t, uint64_t);
 using CurrencyDefFn = void*(__fastcall*)(uint32_t);
 using ForEachFn = void(__fastcall*)(uint64_t, void*, void*);
@@ -177,9 +185,20 @@ bool checkPay() {
     return true;
 }
 
-bool guardedBalance(int64_t* out) {
+bool guardedBalanceAt(uint64_t rva, int64_t* out) {
     __try {
-        *out = reinterpret_cast<BalanceFn>(g_base + kBankRva)();
+        *out = reinterpret_cast<BalanceFn>(g_base + rva)();
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool guardedBalance(int64_t* out) { return guardedBalanceAt(kBankRva, out); }
+
+bool guardedHud(int64_t total, int64_t cash, int64_t stash, int64_t bank) {
+    __try {
+        reinterpret_cast<HudFn>(g_base + kHudRva)(total, cash, stash, bank);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -333,21 +352,17 @@ int directSetBank(int64_t target, int64_t* afterOut) {
         nq[0] = q[0] + delta;
         if (nq[0] < 1) return 8;
     } else {
-        // Lower the bank stacks (first stack first) and keep $1 in each used stack. The game's bank
-        // total can hold a small extra amount outside the stacks; stop at the lowest reachable total.
-        int64_t sum = 0, used = 0;
-        for (uint32_t k = 0; k < scan.count; ++k) {
-            sum += q[k];
-            if (q[k] > 0) ++used;
-        }
+        // Lower the bank stacks (first stack first) down to $0. The game's bank total can hold a
+        // small extra amount outside the stacks; stop at that extra if it cannot be changed.
+        int64_t sum = 0;
+        for (uint32_t k = 0; k < scan.count; ++k) sum += q[k];
         const int64_t extra = now > sum ? now - sum : 0;
-        const int64_t minTotal = extra + used;
         int64_t goal = target;
-        if (goal < minTotal) goal = minTotal;
+        if (goal < extra) goal = extra;
         int64_t cut = now - goal;
         if (cut <= 0) return 8;
         for (uint32_t k = 0; k < scan.count && cut > 0; ++k) {
-            const int64_t room = nq[k] > 0 ? nq[k] - 1 : 0;
+            const int64_t room = nq[k] > 0 ? nq[k] : 0;
             const int64_t take = room < cut ? room : cut;
             if (take > 0) {
                 nq[k] -= take;
@@ -366,12 +381,96 @@ int directSetBank(int64_t target, int64_t* afterOut) {
     int64_t after = 0;
     if (!guardedBalance(&after)) after = balanceNow();
     if (afterOut) *afterOut = after;
-    char dbg[240];
-    std::snprintf(dbg, sizeof(dbg), "bank: set %.0f -> %.0f, stack0 %.0f -> %.0f, stacks=%u, game now %.0f", static_cast<double>(now),
-                  static_cast<double>(target), static_cast<double>(q[0]), static_cast<double>(nq[0]), scan.count,
-                  static_cast<double>(after));
+    char dbg[320];
+    int n = std::snprintf(dbg, sizeof(dbg), "bank: set %.0f -> %.0f, stacks=%u [", static_cast<double>(now),
+                          static_cast<double>(target), scan.count);
+    for (uint32_t k = 0; k < scan.count && k < 8 && n > 0 && n < static_cast<int>(sizeof(dbg)) - 40; ++k)
+        n += std::snprintf(dbg + n, sizeof(dbg) - n, "%s%.0f->%.0f", k ? "," : "", static_cast<double>(q[k]),
+                           static_cast<double>(nq[k]));
+    if (n > 0 && n < static_cast<int>(sizeof(dbg)) - 32)
+        std::snprintf(dbg + n, sizeof(dbg) - n, "], game now %.0f", static_cast<double>(after));
     logGame(dbg);
     return 0;
+}
+
+int directSetWallet(int64_t target, int64_t* beforeOut, int64_t* afterOut) {
+    if (g_faulted) return 5;
+    if (!check()) return 1;
+    uint64_t ped = 0;
+    if (!guardedPed(&ped)) return 2;
+    Scan scan{};
+    scan.lookup = reinterpret_cast<ItemLookupFn>(g_base + kItemLookupRva);
+    const int walked = guardedCollect(ped, kWalletBucket, &scan);
+    if (walked == 3) {
+        g_faulted = true;
+        return 5;
+    }
+    if (walked != 0) return 3;
+    if (scan.count == 0) return 4;
+    int64_t q[8] = {};
+    for (uint32_t k = 0; k < scan.count && k < 8; ++k) {
+        uint64_t def = 0;
+        uint32_t type = 0;
+        if (!peek(scan.items[k] + kDefOff, &def, 8) || !def || !peek(def + kDefHashOff, &type, 4) ||
+            type != kMoneyItem || !peek(scan.items[k] + kQtyOff, &q[k], 8) || q[k] < 0 || q[k] > 1000000000000LL)
+            return 6;
+    }
+    int64_t now = 0;
+    if (!guardedBalanceAt(kCashRva, &now)) return 7;
+    if (beforeOut) *beforeOut = now;
+    if (target < 0) target = 0;
+    if (target > kWalletCap) target = kWalletCap;
+    int64_t nq[8] = {};
+    for (uint32_t k = 0; k < scan.count; ++k) nq[k] = q[k];
+    const int64_t delta = target - now;
+    if (delta > 0) {
+        nq[0] = q[0] + delta;
+    } else if (delta < 0) {
+        int64_t cut = -delta;
+        for (uint32_t k = 0; k < scan.count && cut > 0; ++k) {
+            const int64_t room = nq[k] > 0 ? nq[k] : 0;
+            const int64_t take = room < cut ? room : cut;
+            if (take > 0) {
+                nq[k] -= take;
+                cut -= take;
+            }
+        }
+        if (cut > 0) return 8;
+    }
+    for (uint32_t k = 0; k < scan.count; ++k) {
+        if (nq[k] == q[k]) continue;
+        if (!writable(scan.items[k] + kQtyOff, 8) || !guardedWrite64(scan.items[k] + kQtyOff, nq[k])) {
+            g_faulted = true;
+            return 5;
+        }
+    }
+    int64_t after = target;
+    if (!guardedBalanceAt(kCashRva, &after)) after = target;
+    int64_t cash = after, bank = 0, stash = 0, total = 0;
+    bool hud = false;
+    if (guardedBalanceAt(kCashRva, &cash) && guardedBalanceAt(kBankRva, &bank) &&
+        guardedBalanceAt(kStashRva, &stash) && guardedBalanceAt(kTotalRva, &total))
+        hud = guardedHud(total, cash, stash, bank);
+    if (afterOut) *afterOut = after;
+    char dbg[320];
+    int n = std::snprintf(dbg, sizeof(dbg), "wallet: set %.0f -> %.0f, stacks=%u [", static_cast<double>(now),
+                          static_cast<double>(target), scan.count);
+    for (uint32_t k = 0; k < scan.count && k < 8 && n > 0 && n < static_cast<int>(sizeof(dbg)) - 48; ++k)
+        n += std::snprintf(dbg + n, sizeof(dbg) - n, "%s%.0f->%.0f", k ? "," : "", static_cast<double>(q[k]),
+                           static_cast<double>(nq[k]));
+    if (n > 0 && n < static_cast<int>(sizeof(dbg)) - 40)
+        std::snprintf(dbg + n, sizeof(dbg) - n, "], game now %.0f, hud=%d", static_cast<double>(after), hud ? 1 : 0);
+    logGame(dbg);
+    return 0;
+}
+
+int64_t walletNow() {
+    if (check()) {
+        int64_t w = 0;
+        if (guardedBalanceAt(kCashRva, &w)) return w;
+    }
+    const int64_t v = moneyGet(VH_MONEY_WALLET);
+    return v >= 0 ? v : -1;
 }
 
 }  // namespace
@@ -470,8 +569,8 @@ Result withdraw(int64_t amount) {
         r.msg = "Could not read your BuckMe balance.";
         return r;
     }
-    if (r.before <= 1) {
-        r.msg = "BuckMe is empty (or has only $1 left).";
+    if (r.before <= 0) {
+        r.msg = "BuckMe is empty.";
         return r;
     }
     if (amount < 1) {
@@ -479,7 +578,7 @@ Result withdraw(int64_t amount) {
         return r;
     }
     int64_t take = amount;
-    if (take > r.before - 1) take = r.before - 1;
+    if (take > r.before) take = r.before;
     const int64_t target = r.before - take;
     int64_t after = 0;
     const int code = directSetBank(target, &after);
@@ -500,8 +599,122 @@ Result withdraw(int64_t amount) {
         case 3: r.msg = "Inventory not ready yet. Try again."; break;
         case 4: r.msg = "No BuckMe account in this save yet."; break;
         case 5: r.msg = "Bank edit stopped after a game error."; break;
-        case 8: r.msg = "BuckMe checking has only $1 left."; break;
+        case 8: r.msg = "BuckMe balance did not change."; break;
         default: r.msg = "Could not remove from BuckMe."; break;
+    }
+    return r;
+}
+
+Result walletAdd(int64_t amount) {
+    Result r;
+    r.before = walletNow();
+    r.after = r.before;
+    if (amount < 1) {
+        r.msg = "Bad amount.";
+        return r;
+    }
+    if (r.before < 0) {
+        r.msg = "Could not read your wallet balance.";
+        return r;
+    }
+    if (r.before >= kWalletCap) {
+        r.msg = "Wallet is full (max $20,000).";
+        return r;
+    }
+    int64_t add = amount;
+    if (add > kWalletCap - r.before) add = kWalletCap - r.before;
+    const int64_t target = r.before + add;
+    int64_t b2 = 0, after = 0;
+    const int code = directSetWallet(target, &b2, &after);
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "wallet: add %.0f: %.0f -> %.0f, code %d, after %.0f", static_cast<double>(add),
+                  static_cast<double>(r.before), static_cast<double>(target), code, static_cast<double>(after));
+    logGame(dbg);
+    if (code == 0 && after > r.before) {
+        r.ok = true;
+        r.after = after;
+        r.msg = "Added to wallet.";
+        return r;
+    }
+    // No cash item yet (wallet at $0): ViceHook can create it.
+    if (moneyAdd(VH_MONEY_WALLET, add) != 0) {
+        for (int i = 0; i < 30; ++i) {
+            WAIT(100);
+            const int64_t v = walletNow();
+            if (v > r.before) {
+                r.ok = true;
+                r.after = v;
+                r.msg = "Added to wallet.";
+                logGame("wallet: add via ViceHook succeeded");
+                return r;
+            }
+        }
+        logGame("wallet: ViceHook add TRUE but balance unchanged");
+    }
+    r.after = walletNow();
+    switch (code) {
+        case 1: r.msg = "Cash edit is off (game build does not match)."; break;
+        case 2: r.msg = "No player character right now."; break;
+        case 3: r.msg = "Inventory not ready yet. Try again."; break;
+        case 5: r.msg = "Cash edit stopped after a game error."; break;
+        default: r.msg = "Could not add cash to wallet."; break;
+    }
+    return r;
+}
+
+Result walletRemove(int64_t amount) {
+    Result r;
+    r.before = walletNow();
+    r.after = r.before;
+    if (amount < 1) {
+        r.msg = "Bad amount.";
+        return r;
+    }
+    if (r.before < 0) {
+        r.msg = "Could not read your wallet balance.";
+        return r;
+    }
+    if (r.before <= 0) {
+        r.msg = "Wallet is empty.";
+        return r;
+    }
+    int64_t take = amount;
+    if (take > r.before) take = r.before;
+    const int64_t target = r.before - take;
+    int64_t b2 = 0, after = 0;
+    const int code = directSetWallet(target, &b2, &after);
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "wallet: remove %.0f: %.0f -> %.0f, code %d, after %.0f", static_cast<double>(take),
+                  static_cast<double>(r.before), static_cast<double>(target), code, static_cast<double>(after));
+    logGame(dbg);
+    if (code == 0 && after < r.before) {
+        r.ok = true;
+        r.after = after;
+        r.msg = "Removed from wallet.";
+        return r;
+    }
+    if (moneyAdd(VH_MONEY_WALLET, -take) != 0) {
+        for (int i = 0; i < 30; ++i) {
+            WAIT(100);
+            const int64_t v = walletNow();
+            if (v < r.before) {
+                r.ok = true;
+                r.after = v;
+                r.msg = "Removed from wallet.";
+                logGame("wallet: remove via ViceHook succeeded");
+                return r;
+            }
+        }
+        logGame("wallet: ViceHook remove TRUE but balance unchanged");
+    }
+    r.after = walletNow();
+    switch (code) {
+        case 1: r.msg = "Cash edit is off (game build does not match)."; break;
+        case 2: r.msg = "No player character right now."; break;
+        case 3: r.msg = "Inventory not ready yet. Try again."; break;
+        case 5: r.msg = "Cash edit stopped after a game error."; break;
+        case 8: r.msg = "Wallet balance did not change."; break;
+        default: r.msg = "Could not remove cash from wallet."; break;
     }
     return r;
 }

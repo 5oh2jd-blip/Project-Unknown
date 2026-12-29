@@ -26,6 +26,7 @@ float g_uiOffX = 0.0f;
 float g_uiOffY = 0.0f;
 int g_uiSizeIndex = 1;
 int g_uiThemeIndex = 0;
+int g_uiCustomR = 229, g_uiCustomG = 57, g_uiCustomB = 53;
 int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
 bool g_textMode = false;  // model name entry popup
 char g_textBuf[64] = {};
@@ -112,8 +113,24 @@ constexpr int kMoneyCount = static_cast<int>(sizeof(kMoneyNames) / sizeof(kMoney
 
 const char* const kUiSizeNames[] = {"Small", "Medium", "Large", "X Large"};
 constexpr int kUiSizeCount = 4;
-const char* const kUiThemeNames[] = {"Red", "Blue", "Green", "Purple", "Orange", "Cyan", "Gold"};
-constexpr int kUiThemeCount = 7;
+const char* const kUiThemeNames[] = {"Red", "Blue", "Green", "Purple", "Orange", "Cyan", "Gold",
+                                     "Pink", "Teal", "Indigo", "Lime", "Magenta", "Sky", "Rose", "White", "Custom"};
+constexpr int kUiThemeCount = 16;
+
+const char* const* byteOptions(int* count) {
+    static char bufs[256][4];
+    static const char* ptrs[256];
+    static bool ready = false;
+    if (!ready) {
+        for (int i = 0; i < 256; ++i) {
+            std::snprintf(bufs[i], sizeof(bufs[i]), "%d", i);
+            ptrs[i] = bufs[i];
+        }
+        ready = true;
+    }
+    if (count) *count = 256;
+    return ptrs;
+}
 
 const char* const kWeatherNames[] = {"Extrasunny", "Clear", "Clouds", "Overcast", "Rain",
                                      "Thunder", "Foggy", "Smog", "Hurricane"};
@@ -350,7 +367,10 @@ void saveSettings() {
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
-                 "ui_theme=%d\n",
+                 "ui_theme=%d\n"
+                 "ui_r=%d\n"
+                 "ui_g=%d\n"
+                 "ui_b=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -365,7 +385,8 @@ void saveSettings() {
                  g_jumpForward ? 1 : 0, g_explosiveLanding ? 1 : 0, g_autoSpeedIndex,
                  g_hasSavedPos ? 1 : 0, static_cast<int>(g_savedPosX * 100.0f), static_cast<int>(g_savedPosY * 100.0f),
                  static_cast<int>(g_savedPosZ * 100.0f), g_moneyIndex,
-                 static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex);
+                 static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
+                 g_uiCustomR, g_uiCustomG, g_uiCustomB);
     std::fclose(f);
 }
 
@@ -434,6 +455,9 @@ void loadSettings() {
         else if (std::strcmp(key, "ui_y") == 0) g_uiOffY = static_cast<float>(value) / 1000.0f;
         else if (std::strcmp(key, "ui_size") == 0) g_uiSizeIndex = value;
         else if (std::strcmp(key, "ui_theme") == 0) g_uiThemeIndex = value;
+        else if (std::strcmp(key, "ui_r") == 0) g_uiCustomR = value;
+        else if (std::strcmp(key, "ui_g") == 0) g_uiCustomG = value;
+        else if (std::strcmp(key, "ui_b") == 0) g_uiCustomB = value;
         else if (std::strcmp(key, "focus") == 0) g_focus = value != 0;
         else if (std::strcmp(key, "gravity") == 0) g_gravityIndex = value;
         else if (std::strcmp(key, "traffic") == 0) g_trafficIndex = value;
@@ -469,6 +493,12 @@ void loadSettings() {
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
     if (g_uiSizeIndex < 0 || g_uiSizeIndex >= kUiSizeCount) g_uiSizeIndex = 1;
     if (g_uiThemeIndex < 0 || g_uiThemeIndex >= kUiThemeCount) g_uiThemeIndex = 0;
+    if (g_uiCustomR < 0) g_uiCustomR = 0;
+    if (g_uiCustomR > 255) g_uiCustomR = 255;
+    if (g_uiCustomG < 0) g_uiCustomG = 0;
+    if (g_uiCustomG > 255) g_uiCustomG = 255;
+    if (g_uiCustomB < 0) g_uiCustomB = 0;
+    if (g_uiCustomB > 255) g_uiCustomB = 255;
     if (g_uiOffX < -0.30f) g_uiOffX = -0.30f;
     if (g_uiOffX > 0.30f) g_uiOffX = 0.30f;
     if (g_uiOffY < -0.30f) g_uiOffY = -0.30f;
@@ -515,10 +545,13 @@ void actMoney() {
 }
 
 void actAddMoney() {
-    char buf[96];
-    const bool ok = game::addMoney(kMoneyVals[g_moneyIndex]);
-    if (ok) std::snprintf(buf, sizeof(buf), "Added %s to wallet.", kMoneyNames[g_moneyIndex]);
-    else std::snprintf(buf, sizeof(buf), "Could not add money.");
+    const bank::Result r = bank::walletAdd(kMoneyVals[g_moneyIndex]);
+    char buf[140];
+    if (r.ok && r.after > r.before) {
+        std::snprintf(buf, sizeof(buf), "Added cash. Wallet now $%lld.", static_cast<long long>(r.after));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s", r.msg && r.msg[0] ? r.msg : "Could not add cash to wallet.");
+    }
     setStatus(buf);
 }
 
@@ -534,10 +567,13 @@ void actAddBank() {
 }
 
 void actRemoveMoney() {
-    char buf[96];
-    const bool ok = game::addMoney(-kMoneyVals[g_moneyIndex]);
-    if (ok) std::snprintf(buf, sizeof(buf), "Removed %s from wallet.", kMoneyNames[g_moneyIndex]);
-    else std::snprintf(buf, sizeof(buf), "Not enough money in wallet.");
+    const bank::Result r = bank::walletRemove(kMoneyVals[g_moneyIndex]);
+    char buf[140];
+    if (r.ok && r.after < r.before) {
+        std::snprintf(buf, sizeof(buf), "Removed from wallet. Balance now $%lld.", static_cast<long long>(r.after));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s", r.msg && r.msg[0] ? r.msg : "Could not remove cash from wallet.");
+    }
     setStatus(buf);
 }
 
@@ -1116,6 +1152,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
         page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
         page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
+        page.items.push_back(MenuItem::makeDynamicChoice("Custom R", &g_uiCustomR, byteOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Custom G", &g_uiCustomG, byteOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Custom B", &g_uiCustomB, byteOptions));
         system.pages.push_back(page);
     }
     {
@@ -1319,6 +1358,14 @@ void onChoiceChanged(const MenuItem& it) {
         char buf[128];
         const int oc = it.optionCountNow();
         std::snprintf(buf, sizeof(buf), "%s: %s", it.name, (oc > 0 && it.choice) ? it.optionAt(*it.choice % oc) : "");
+        setStatus(buf);
+    } else if (it.choice == &g_uiThemeIndex) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Theme: %s.", kUiThemeNames[g_uiThemeIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_uiCustomR || it.choice == &g_uiCustomG || it.choice == &g_uiCustomB) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Custom color: R %d, G %d, B %d.", g_uiCustomR, g_uiCustomG, g_uiCustomB);
         setStatus(buf);
     }
 }
