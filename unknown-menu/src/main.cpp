@@ -19,6 +19,7 @@
 #include "vehicle_data.inc"
 #include "vh.h"
 #include "gameinput.h"
+#include "bank.h"
 
 float g_uiOffX = 0.0f;
 float g_uiOffY = 0.0f;
@@ -520,8 +521,14 @@ void actAddMoney() {
 }
 
 void actAddBank() {
-    const bool ok = game::addMoneyTo(VH_MONEY_CHECKING, kMoneyVals[g_moneyIndex]);
-    setStatus(ok ? "Added money to BuckMe checking." : "Could not add to BuckMe (account not open yet?).");
+    const bank::Result r = bank::deposit(kMoneyVals[g_moneyIndex]);
+    char buf[140];
+    if (r.ok && r.after > r.before) {
+        std::snprintf(buf, sizeof(buf), "Added to BuckMe. Balance now $%lld.", static_cast<long long>(r.after));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s", r.msg ? r.msg : "Could not add to BuckMe.");
+    }
+    setStatus(buf);
 }
 
 void actRemoveMoney() {
@@ -533,9 +540,14 @@ void actRemoveMoney() {
 }
 
 void actRemoveBank() {
-    const bool ok = game::addMoneyTo(VH_MONEY_CHECKING, -kMoneyVals[g_moneyIndex]);
-    setStatus(ok ? "Removed money from BuckMe checking."
-                 : "Could not remove from BuckMe (taking out of the bank is not supported).");
+    const bank::Result r = bank::withdraw(kMoneyVals[g_moneyIndex]);
+    char buf[140];
+    if (r.ok) {
+        std::snprintf(buf, sizeof(buf), "Removed from BuckMe. Balance now $%lld.", static_cast<long long>(r.after));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s", r.msg ? r.msg : "Could not remove from BuckMe.");
+    }
+    setStatus(buf);
 }
 
 void actStoryCash() {
@@ -723,6 +735,7 @@ void deleteOldSpawnsNow() {
         }
         Entity d = e;
         if (game::deleteEntitySafe(d)) {
+            if (g_lastSpawn == e) g_lastSpawn = {};
             g_mySpawns[i] = g_mySpawns.back();
             g_mySpawns.pop_back();
         } else {
@@ -738,6 +751,7 @@ void deleteOldSpawnsNow() {
         }
         Entity d = e;
         if (game::deleteEntitySafe(d)) {
+            if (g_lastSpawn == e) g_lastSpawn = {};
             g_mySpawns[i] = g_mySpawns.back();
             g_mySpawns.pop_back();
         } else {
@@ -801,10 +815,33 @@ void actDeleteLastSpawn() {
 void actDeleteAllSpawns() {
     pruneMySpawns();
     const int before = static_cast<int>(g_mySpawns.size());
+    if (before == 0) {
+        setStatus("No spawned vehicle to delete.");
+        return;
+    }
+    // If you sit in a spawned vehicle, step out first so it can be deleted too.
+    const Entity cur = game::playerVehicle();
+    bool curTracked = false;
+    for (const Entity& e : g_mySpawns) {
+        if (e == cur) {
+            curTracked = true;
+            break;
+        }
+    }
+    if (curTracked && !game::leaveVehicle(cur)) {
+        setStatus("Could not get you out of the spawned vehicle.");
+        return;
+    }
     deleteOldSpawnsNow();
+    pruneMySpawns();
     const int after = static_cast<int>(g_mySpawns.size());
-    char dbuf[96];
-    std::snprintf(dbuf, sizeof(dbuf), "Deleted %d spawned vehicle(s).", before - after);
+    const int deleted = before - after;
+    char dbuf[128];
+    if (after == 0) {
+        std::snprintf(dbuf, sizeof(dbuf), "Deleted %d spawned vehicle(s).", deleted);
+    } else {
+        std::snprintf(dbuf, sizeof(dbuf), "Deleted %d. %d spawned vehicle(s) are still in the world.", deleted, after);
+    }
     setStatus(dbuf);
 }
 

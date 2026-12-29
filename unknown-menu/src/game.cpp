@@ -497,25 +497,28 @@ bool deleteEntitySafe(Entity e) {
         logGame(dbg);
     }
     if (!gone) {
-        // 5. Last resort: freeze, hide, no collision, and drop it far below the world.
-        const Vector3 before = coords(e);
-        callNative<void>(N_FREEZE_ENTITY_POSITION, e, true);
+        // 5. Last resort: release it, hide it, turn off collision, and move it 2500 m below the world.
+        // Do not freeze it before moving: a frozen entity ignores SET_ENTITY_COORDS.
+        callNative<void>(N_SET_ENTITY_AS_MISSION, e, false, true);
         callNative<void>(N_SET_ENTITY_VISIBLE, e, false);
         callNative<void>(N_SET_ENTITY_COLLISION, e, false);
+        const Vector3 before = coords(e);
         Vector3 p = before;
         p.z -= 2500.0f;
-        callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, e, p, false, false, false, 0.0f);
+        callNative<void>(N_SET_ENTITY_COORDS, e, p, false, false, false, false, -1.0f);
         WAIT(0);
         Vector3 after = coords(e);
         if (after.z > before.z - 500.0f) {
-            callNative<void>(N_SET_ENTITY_COORDS, e, p, false, false, false, false);
+            callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, e, p, false, false, false, -1.0f);
             WAIT(0);
             after = coords(e);
         }
-        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: fallback z %.0f -> %.0f, exists=%d",
-                      static_cast<unsigned long long>(e.a), before.z, after.z, exists(e) ? 1 : 0);
+        const bool moved = after.z <= before.z - 500.0f;
+        if (moved) callNative<void>(N_FREEZE_ENTITY_POSITION, e, true);
+        std::snprintf(dbg, sizeof(dbg), "delete 0x%016llX: fallback z %.0f -> %.0f, exists=%d, moved=%d",
+                      static_cast<unsigned long long>(e.a), before.z, after.z, exists(e) ? 1 : 0, moved ? 1 : 0);
         logGame(dbg);
-        return true;  // treat as removed so the spawner stops tracking it
+        return !exists(e) || moved;
     }
     return true;
 }
@@ -727,21 +730,26 @@ void superJumpTick(Entity ped, float height, bool forward, bool explosive) {
 
 void resetSuperJump() { s_jumpPending = s_jumpLifted = s_jumpFlying = s_jumpBlasted = false; }
 
+bool leaveVehicle(Entity veh) {
+    if (!exists(veh) || playerVehicle() != veh) return true;
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+    const Vector3 vc = coords(veh);
+    const float h = heading(veh);
+    Vector3 dest = vc;
+    dest.x += std::cos(h) * 3.0f;
+    dest.y += std::sin(h) * 3.0f;
+    dest.z += 1.0f;
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, ped, dest, false, false, false, -1.0f);
+    WAIT(50);
+    for (int i = 0; i < 20 && playerVehicle() == veh; ++i) WAIT(0);
+    return playerVehicle() != veh;
+}
+
 bool deleteVehicle() {
     Entity veh = playerVehicle();
     if (!exists(veh)) return false;
-    Entity ped = playerPed();
-    if (exists(ped)) {
-        const Vector3 vc = coords(veh);
-        const float h = heading(veh);
-        Vector3 dest = vc;
-        dest.x += std::cos(h) * 3.0f;
-        dest.y += std::sin(h) * 3.0f;
-        dest.z += 1.0f;
-        callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, ped, dest, false, false, false, 0.0f);
-        WAIT(50);
-    }
-    for (int i = 0; i < 10 && playerVehicle() == veh; ++i) WAIT(0);
+    leaveVehicle(veh);
     return deleteEntitySafe(veh);
 }
 

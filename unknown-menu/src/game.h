@@ -65,6 +65,7 @@ void runSpeedTick(Entity ped, float mult, float dt);
 void superJumpTick(Entity ped, float height, bool forward, bool explosive);
 void resetSuperJump();
 bool deleteVehicle();
+bool leaveVehicle(Entity veh);
 void applyPerformance(Entity veh, float powerInc, int topPct);
 void brakeTick(Entity veh, int brakeMode);
 void applyHandling(Entity veh, float grip, float brakeForceMult, float massKg, float speedCapMs, float steeringMult);
