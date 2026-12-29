@@ -190,3 +190,9 @@ helper scripts for this game build.
 - SYSTEM > MAIN now has only Reset All Toggles.
 - Download & Install Update is greyed out and cannot be used until Check for Updates shows an update. It also greys out while a check or install runs.
 - Menu logo now says "by whosjono".
+
+## Version 0.9.17 (updater download fix)
+- The updater now follows GitHub's download redirects (WinHTTP redirect policy ALWAYS). GitHub release files redirect to another host, so the download failed before.
+- Check for Updates now shows the version after the update message, for example: "Update found! Download now! v0.9.17".
+- After an install it says "Update installed! Please restart game to apply update!".
+- Update failures and HTTP status codes are written to menu.log (lines starting with update:).

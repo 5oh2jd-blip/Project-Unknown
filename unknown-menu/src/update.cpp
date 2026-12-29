@@ -30,6 +30,7 @@ std::wstring g_downloadUrl;
 
 volatile LONG g_task = 0;  // 0 idle, 1 check, 2 install
 volatile LONG g_done = 0;
+DWORD g_httpStatus = 0;  // last HTTP status from httpGet (0 = no response)
 bool g_doneOk = false;
 bool g_doneUpdate = false;
 bool g_available = false;
@@ -145,8 +146,12 @@ bool httpGet(const wchar_t* url, std::string* bodyOut, const std::wstring* saveP
         WinHttpCloseHandle(session);
         return false;
     }
-    WinHttpAddRequestHeaders(request, L"User-Agent: ProjectUnknown-Updater/1.0\r\nAccept: application/vnd.github+json\r\n",
+    WinHttpAddRequestHeaders(request, L"User-Agent: ProjectUnknown-Updater/1.0\r\nAccept: */*\r\n",
                              static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+    // GitHub release downloads redirect to another host; follow redirects.
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+    g_httpStatus = 0;
     bool ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) != FALSE;
     if (ok) ok = WinHttpReceiveResponse(request, nullptr) != FALSE;
     DWORD status = 0;
@@ -154,6 +159,7 @@ bool httpGet(const wchar_t* url, std::string* bodyOut, const std::wstring* saveP
     if (ok) {
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                             &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+        g_httpStatus = status;
         if (status != 200) ok = false;
     }
 
@@ -343,6 +349,9 @@ DWORD WINAPI worker(LPVOID param) {
     std::string msg;
     std::string err;
     if (!fetchLatest(&err)) {
+        char dbg[220];
+        std::snprintf(dbg, sizeof(dbg), "update: check failed: %s (HTTP %lu)", err.c_str(), static_cast<unsigned long>(g_httpStatus));
+        logGame(dbg);
         msg = err;
     } else {
         Version local{}, remote{};
@@ -355,7 +364,7 @@ DWORD WINAPI worker(LPVOID param) {
             if (kind == 1) {
                 g_available = found;
                 ok = true;
-                msg = found ? "Update found! Download now!" : "No update needed.";
+                msg = found ? "Update found! Download now! v" + narrow(g_latestVersion) : std::string("No update needed.");
                 char dbg[200];
                 std::snprintf(dbg, sizeof(dbg), "update: installed %s, latest %s, update=%d", PU_VERSION,
                               narrow(g_latestVersion).c_str(), found ? 1 : 0);
@@ -373,18 +382,25 @@ DWORD WINAPI worker(LPVOID param) {
                     std::wstring(tempPath) + L"ProjectUnknown-update-" + std::to_wstring(GetCurrentProcessId());
                 DeleteFileW(zipPath.c_str());
                 deleteTree(extractDir);
+                char dbg[260];
+                std::snprintf(dbg, sizeof(dbg), "update: downloading %s from %s", narrow(g_latestVersion).c_str(),
+                              narrow(g_downloadUrl).c_str());
+                logGame(dbg);
                 if (!httpGet(g_downloadUrl.c_str(), nullptr, &zipPath)) {
+                    std::snprintf(dbg, sizeof(dbg), "update: download failed (HTTP %lu)", static_cast<unsigned long>(g_httpStatus));
+                    logGame(dbg);
                     msg = "Could not download the update from GitHub.";
                 } else if (!extractZip(zipPath, extractDir)) {
+                    logGame("update: unpack failed");
                     msg = "Could not unpack the update zip.";
                 } else if (!installFiles(extractDir, &msg)) {
-                    // msg already set
+                    std::snprintf(dbg, sizeof(dbg), "update: install failed: %s", msg.c_str());
+                    logGame(dbg);
                 } else {
                     ok = true;
                     g_available = false;
-                    msg = (found ? "Update installed! Restart the game to use version "
-                                 : "Latest version reinstalled! Restart the game to use version ") +
-                          narrow(g_latestVersion) + ".";
+                    msg = found ? "Update installed! Please restart game to apply update!"
+                                : "Update reinstalled! Please restart game to apply update!";
                 }
                 DeleteFileW(zipPath.c_str());
                 deleteTree(extractDir);
