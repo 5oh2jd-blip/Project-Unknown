@@ -1,7 +1,6 @@
 // Project Unknown - direct VISE 1.2.1 core API helpers.
-// The ViceHook bridge does not carry weapon stat writes or timecycle modifiers
-// on this game build, so No Recoil and the screen effects use VISE's own
-// exported C API tables when they are present.
+// No Recoil uses VISE's exported weapon tuning C API table. The timecycle
+// helpers stay available but the screen effects now use the game natives.
 #pragma once
 #include <cstdint>
 

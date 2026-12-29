@@ -112,11 +112,7 @@ int g_rbTo = 2;
 uint32_t g_rbLastRgb = 0;
 uint32_t g_recoilWeapons[16] = {};
 int g_recoilCount = 0;
-uint32_t g_effectVars[16] = {};
-int g_effectVarCount = 0;
 bool g_effectNightActive = false;
-bool g_effectDrunkActive = false;
-Entity g_effectDrunkPed{};
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -237,44 +233,17 @@ constexpr int kEffectCount = 4;
 const char* const kUiTransparencyNames[] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%"};
 constexpr int kUiTransparencyCount = 9;
 
-// VISE core owners and native ids used by No Recoil and the screen effects.
+// VISE core owner used by No Recoil, and 1.0.2.1 native ids used by the screen effects
+// (same calls that VISE's own verified menu uses on this game build).
 constexpr uint64_t kOwnerRecoil = 0x50552D5245434F49ULL;  // "PU-RECOI"
-constexpr uint64_t kOwnerEffect = 0x50552D4546464543ULL;  // "PU-EFFEC"
 constexpr uint64_t N_SET_NIGHTVISION = 0x2F40D851A5AE175EULL;
 constexpr uint64_t N_GET_USING_NIGHTVISION = 0x52ABE06D336CE110ULL;
-constexpr uint64_t N_SET_PED_DRUNKNESS = 0xA4FB052CBF9330AAULL;
-constexpr uint64_t N_RESET_PED_DRUNKNESS = 0x11F9F41C1A1C8E20ULL;
-constexpr uint64_t N_VISE_TC_SET_VAR = 0x5649534554435631ULL;
-constexpr uint64_t N_VISE_TC_CLEAR_VAR = 0x5649534554435630ULL;
-
-struct EffectVarDef {
-    const char* name;
-    uint32_t hash;
-    float value;
-};
-const EffectVarDef kDrunkVars[] = {
-    {"postfx_chromatic_aberration", 0xB0709481u, 1.4f},
-    {"postfx_intensity_bloom", 0x5023E4B8u, 6.0f},
-    {"postfx_vignette_intensity", 0xC51C8494u, 2.0f},
-    {"postfx_contrast_amount", 0xAD957EFFu, 0.85f},
-    {"postfx_noise", 0xAA4D2860u, 0.6f},
-    {"postfx_desaturation", 0x66C4FCF2u, 0.55f},
-    {"postfx_exposure", 0xE23A8279u, 0.30f},
-};
-constexpr int kDrunkVarCount = static_cast<int>(sizeof(kDrunkVars) / sizeof(kDrunkVars[0]));
-const EffectVarDef kUnderwaterVars[] = {
-    {"postfx_desaturation", 0x66C4FCF2u, 0.35f},
-    {"postfx_vignette_intensity", 0xC51C8494u, 2.2f},
-    {"local_atmosphere_fog_density", 0x1FB58908u, 0.06f},
-    {"local_atmosphere_sky_col_r", 0x8C2A20CCu, 0.25f},
-    {"local_atmosphere_sky_col_g", 0x9BE44044u, 0.60f},
-    {"local_atmosphere_sky_col_b", 0xE4475109u, 0.85f},
-    {"postfx_exposure", 0xE23A8279u, -0.40f},
-    {"postfx_contrast_amount", 0xAD957EFFu, 0.85f},
-    {"postfx_chromatic_aberration", 0xB0709481u, 0.8f},
-    {"postfx_intensity_bloom", 0x5023E4B8u, 4.5f},
-};
-constexpr int kUnderwaterVarCount = static_cast<int>(sizeof(kUnderwaterVars) / sizeof(kUnderwaterVars[0]));
+constexpr uint64_t N_CLEAR_TIMECYCLE_MODIFIER = 0x29CB6E04F1C0B50DULL;
+constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_STRENGTH = 0x3AB3C0C80248B363ULL;
+constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_BY_HASH = 0xDF6B189FEBC2F881ULL;
+constexpr uint64_t N_PLAY_ANIMPOSTFX_STACKHASH = 0x4750A74C6472A2B3ULL;
+constexpr uint64_t N_STOP_ANIMPOSTFX_STACKHASH = 0x0A91EC79125A3413ULL;
+constexpr uint32_t kNightVisionPostFx = 0xBA6F5E18u;  // verified 1.0.2.1 NightVision stack
 
 // ---- Globals --------------------------------------------------------------
 HMODULE g_module = nullptr;
@@ -1298,9 +1267,12 @@ void recoilApply(Entity ped) {
         }
         return;
     }
-    static const char* const kAimNames[] = {"accuracy_spread", "recoil_accuracy_max", "recoil_error_time",
-                                            "recoil_recovery_rate"};
-    static const float kAimVals[] = {0.0f, 0.0f, 0.0f, 100.0f};
+    static const char* const kAimNames[] = {"accuracy_spread",          "batch_spread",
+                                            "run_and_gun_accuracy_modifier", "accuracy_falloff_min",
+                                            "recoil_accuracy_min",    "recoil_accuracy_max",
+                                            "recoil_error_time",      "recoil_recovery_rate"};
+    static const float kAimVals[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 100.0f};
+    constexpr int kAimCount = static_cast<int>(sizeof(kAimVals) / sizeof(kAimVals[0]));
     bool changed = false;
     for (int i = 0; i < n; ++i) {
         const uint32_t w = ammo[i].weapon;
@@ -1314,7 +1286,7 @@ void recoilApply(Entity ped) {
         }
         if (known) continue;
         int setCount = 0;
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < kAimCount; ++k) {
             uint32_t fieldId = 0, scalarType = 0;
             if (!puapi::findTuningField(kAimNames[k], &fieldId, &scalarType)) continue;
             if (puapi::setTuningF32(kOwnerRecoil, w, fieldId, scalarType, kAimVals[k])) ++setCount;
@@ -1323,7 +1295,7 @@ void recoilApply(Entity ped) {
             if (g_recoilCount < 16) g_recoilWeapons[g_recoilCount++] = w;
             changed = true;
             char msg[128];
-            std::snprintf(msg, sizeof(msg), "recoil: weapon 0x%08X aim fields set (%d/4)", w, setCount);
+            std::snprintf(msg, sizeof(msg), "recoil: weapon 0x%08X aim fields set (%d/%d)", w, setCount, kAimCount);
             appendLog(msg);
         } else if (!g_recoilWarned) {
             g_recoilWarned = true;
@@ -1348,43 +1320,13 @@ void recoilClear() {
 }
 
 void clearEffectState() {
-    if (puapi::timecycleReady()) puapi::clearTimecycleOwner(kOwnerEffect);
-    for (int i = 0; i < g_effectVarCount; ++i) {
-        callNative<bool>(N_VISE_TC_CLEAR_VAR, g_effectVars[i]);
-    }
-    g_effectVarCount = 0;
+    if (nativeExists(N_CLEAR_TIMECYCLE_MODIFIER)) callNative<void>(N_CLEAR_TIMECYCLE_MODIFIER);
+    if (nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) callNative<void>(N_SET_TIMECYCLE_MODIFIER_STRENGTH, 1.0f);
     if (g_effectNightActive) {
+        if (nativeExists(N_STOP_ANIMPOSTFX_STACKHASH)) callNative<void>(N_STOP_ANIMPOSTFX_STACKHASH, kNightVisionPostFx);
         if (nativeExists(N_SET_NIGHTVISION)) callNative<void>(N_SET_NIGHTVISION, FALSE);
         g_effectNightActive = false;
     }
-    if (g_effectDrunkActive) {
-        Entity cur = game::playerPed();
-        if (nativeExists(N_RESET_PED_DRUNKNESS)) {
-            if (game::exists(cur)) callNative<void>(N_RESET_PED_DRUNKNESS, cur);
-            if (g_effectDrunkPed.valid() && g_effectDrunkPed != cur && game::exists(g_effectDrunkPed))
-                callNative<void>(N_RESET_PED_DRUNKNESS, g_effectDrunkPed);
-        }
-        g_effectDrunkActive = false;
-        g_effectDrunkPed = {};
-    }
-}
-
-int applyEffectVars(const EffectVarDef* defs, int count) {
-    int set = 0;
-    for (int i = 0; i < count; ++i) {
-        const bool ok = callNative<bool>(N_VISE_TC_SET_VAR, defs[i].hash, defs[i].value);
-        if (ok) {
-            if (g_effectVarCount < 16) g_effectVars[g_effectVarCount++] = defs[i].hash;
-            ++set;
-        }
-    }
-    return set;
-}
-
-bool tryEffectModifier(const char* name) {
-    if (!puapi::timecycleReady()) return false;
-    if (!puapi::hasTimecycleModifier(name)) return false;
-    return puapi::pushTimecycleModifier(kOwnerEffect, name, "pu_effect", 1.0f, 0.3f);
 }
 
 void applyEffect(bool announce) {
@@ -1399,39 +1341,24 @@ void applyEffect(bool announce) {
     bool okAny = false;
     char path[96] = "none";
     if (idx == 1) {
-        if (tryEffectModifier("EquipmentNightVision")) {
-            okAny = true;
-            std::snprintf(path, sizeof(path), "modifier EquipmentNightVision");
-        } else if (nativeExists(N_SET_NIGHTVISION)) {
-            callNative<void>(N_SET_NIGHTVISION, TRUE);
+        const bool postfx = nativeExists(N_PLAY_ANIMPOSTFX_STACKHASH);
+        const bool vision = nativeExists(N_SET_NIGHTVISION);
+        if (postfx) callNative<void>(N_PLAY_ANIMPOSTFX_STACKHASH, kNightVisionPostFx);
+        if (vision) callNative<void>(N_SET_NIGHTVISION, TRUE);
+        if (postfx || vision) {
             g_effectNightActive = true;
-            const bool active = callNative<bool>(N_GET_USING_NIGHTVISION);
             okAny = true;
-            std::snprintf(path, sizeof(path), "native SET_NIGHTVISION(using=%d)", active ? 1 : 0);
         }
-    } else if (idx == 2) {
-        if (tryEffectModifier("drunk")) {
+        const bool usingNow = nativeExists(N_GET_USING_NIGHTVISION) ? callNative<bool>(N_GET_USING_NIGHTVISION) : false;
+        std::snprintf(path, sizeof(path), "postfx=%d set_nightvision=%d using=%d", postfx ? 1 : 0, vision ? 1 : 0,
+                      usingNow ? 1 : 0);
+    } else if (idx == 2 || idx == 3) {
+        const char* modName = (idx == 2) ? "drunk" : "underwater";
+        if (nativeExists(N_SET_TIMECYCLE_MODIFIER_BY_HASH) && nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) {
+            callNative<void>(N_SET_TIMECYCLE_MODIFIER_BY_HASH, pu::joaatHash(modName));
+            callNative<void>(N_SET_TIMECYCLE_MODIFIER_STRENGTH, 1.0f);
             okAny = true;
-            std::snprintf(path, sizeof(path), "modifier drunk");
-        } else {
-            const int set = applyEffectVars(kDrunkVars, kDrunkVarCount);
-            if (set > 0) okAny = true;
-            std::snprintf(path, sizeof(path), "timecycle vars %d/%d", set, kDrunkVarCount);
-        }
-        Entity ped = game::playerPed();
-        if (nativeExists(N_SET_PED_DRUNKNESS) && game::exists(ped)) {
-            callNative<void>(N_SET_PED_DRUNKNESS, ped, TRUE, 1.0f);
-            g_effectDrunkActive = true;
-            g_effectDrunkPed = ped;
-        }
-    } else if (idx == 3) {
-        if (tryEffectModifier("underwater")) {
-            okAny = true;
-            std::snprintf(path, sizeof(path), "modifier underwater");
-        } else {
-            const int set = applyEffectVars(kUnderwaterVars, kUnderwaterVarCount);
-            if (set > 0) okAny = true;
-            std::snprintf(path, sizeof(path), "timecycle vars %d/%d", set, kUnderwaterVarCount);
+            std::snprintf(path, sizeof(path), "timecycle modifier %s", modName);
         }
     }
     g_effectApplied = okAny;
@@ -2027,19 +1954,20 @@ void tickApply() {
             g_rbLastRgb = 0;
             g_rbNext = now;
         }
-        g_rbT += dt / 1.4f;
+        g_rbT += dt / 2.4f;
         while (g_rbT >= 1.0f) {
             g_rbT -= 1.0f;
             g_rbFrom = g_rbTo;
             g_rbTo = 1 + (g_rbTo % (kPaintCount - 1));
         }
         if (now >= g_rbNext) {
-            g_rbNext = now + 70;
+            g_rbNext = now + 40;
             const uint32_t c0 = kPaintRgb[g_rbFrom];
             const uint32_t c1 = kPaintRgb[g_rbTo];
             float t = g_rbT;
             if (t < 0.0f) t = 0.0f;
             if (t > 1.0f) t = 1.0f;
+            t = t * t * (3.0f - 2.0f * t);  // ease in and out so color speed changes softly
             const float inv = 1.0f - t;
             const uint32_t rbR = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * inv + ((c1 >> 16) & 0xFFu) * t);
             const uint32_t rbG = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * inv + ((c1 >> 8) & 0xFFu) * t);
@@ -2070,16 +1998,6 @@ void tickApply() {
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
         if (g_noRecoil) recoilApply(ped);
-        if (g_screenEffectIndex == 2) {
-            if (g_effectDrunkPed.valid() && g_effectDrunkPed != ped && game::exists(g_effectDrunkPed)) {
-                if (nativeExists(N_RESET_PED_DRUNKNESS)) callNative<void>(N_RESET_PED_DRUNKNESS, g_effectDrunkPed);
-            }
-            if (nativeExists(N_SET_PED_DRUNKNESS)) {
-                callNative<void>(N_SET_PED_DRUNKNESS, ped, TRUE, 1.0f);
-                g_effectDrunkActive = true;
-                g_effectDrunkPed = ped;
-            }
-        }
         if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
             g_effectNext = now + 2000;
             applyEffect(false);

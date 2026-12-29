@@ -236,3 +236,8 @@ helper scripts for this game build.
 - Rainbow Paint now blends smoothly from one color to the next instead of switching at once.
 - New: SYSTEM > MAIN > Transparency (0% to 80%). It changes how see-through the menu panel is and is saved as `ui_transparency` in `settings.ini`.
 - Header title moved up and the divider line moved down, so the line no longer crosses the page title under the logo.
+
+## Version 0.9.24 (effect and recoil fixes, slower rainbow)
+- Screen Effect Night Vision, Drunk and Underwater now use the game's own 1.0.2.1 calls: the verified NightVision post effect with the night vision mode, and the game's `drunk` and `underwater` timecycle filters. The old screen values that made the view look wrong are gone.
+- No Recoil now also lowers the minimum recoil, batch spread, run-and-gun spread and long-range minimum. This removes more of the kick.
+- Rainbow Paint changes color slower (2.4 seconds per color) and eases in and out, so each color change is smooth.
