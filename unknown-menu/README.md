@@ -196,3 +196,8 @@ helper scripts for this game build.
 - Check for Updates now shows the version after the update message, for example: "Update found! Download now! v0.9.17".
 - After an install it says "Update installed! Please restart game to apply update!".
 - Update failures and HTTP status codes are written to menu.log (lines starting with update:).
+
+## Version 0.9.18 (BuckMe remove fix, layout, transparency)
+- Remove from BuckMe now lowers all bank stacks (first stack first) and keeps $1 in each used stack, so it removes the chosen amount even when the bank has two stacks. It stops at the lowest reachable balance (small game extra plus $1 per stack).
+- Menu panel and background are slightly more transparent.
+- Move Up, Move Down, Move Left, Move Right, Reset Position, Menu Size and Theme are under SYSTEM > MAIN. SYSTEM > UPDATE has only Check for Updates and Download & Install Update.

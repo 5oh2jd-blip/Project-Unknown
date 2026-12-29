@@ -34,7 +34,7 @@ int g_bg = -1;        // menu background picture (background.png), -1 = none
 float g_aspect = 16.0f / 9.0f;
 
 // Dark grey background with an accent theme color.
-constexpr uint32_t C_PANEL = 0x121212F2;
+constexpr uint32_t C_PANEL = 0x121212D8;
 constexpr uint32_t C_HEADER = 0x171717FA;
 constexpr uint32_t C_ROW_SEL = 0x2A2A2AD0;
 constexpr uint32_t C_TEXT = 0xF2F2F2FF;
@@ -359,8 +359,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     // Panel: dark grey base, ornate frame picture blended in (slightly see-through).
     drawRect(px, py, pw, ph, C_PANEL);
     if (g_bg >= 0) {
-        drawImage(g_bg, px, py, pw, ph, 0.92f);
-        drawRect(px, py, pw, ph, 0x10101066);
+        drawImage(g_bg, px, py, pw, ph, 0.84f);
+        drawRect(px, py, pw, ph, 0x10101044);
     }
     // Theme glow and a thin line along the inside of the frame opening.
     for (int i = 0; i < 6; ++i) {

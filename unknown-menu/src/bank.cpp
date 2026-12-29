@@ -333,12 +333,28 @@ int directSetBank(int64_t target, int64_t* afterOut) {
         nq[0] = q[0] + delta;
         if (nq[0] < 1) return 8;
     } else {
-        // BuckMe checking is the first bank stack. Lower only it and keep $1 in it; leave savings stacks alone.
-        int64_t cut = -delta;
-        const int64_t room = nq[0] - 1;
-        if (cut > room) cut = room;
+        // Lower the bank stacks (first stack first) and keep $1 in each used stack. The game's bank
+        // total can hold a small extra amount outside the stacks; stop at the lowest reachable total.
+        int64_t sum = 0, used = 0;
+        for (uint32_t k = 0; k < scan.count; ++k) {
+            sum += q[k];
+            if (q[k] > 0) ++used;
+        }
+        const int64_t extra = now > sum ? now - sum : 0;
+        const int64_t minTotal = extra + used;
+        int64_t goal = target;
+        if (goal < minTotal) goal = minTotal;
+        int64_t cut = now - goal;
         if (cut <= 0) return 8;
-        nq[0] -= cut;
+        for (uint32_t k = 0; k < scan.count && cut > 0; ++k) {
+            const int64_t room = nq[k] > 0 ? nq[k] - 1 : 0;
+            const int64_t take = room < cut ? room : cut;
+            if (take > 0) {
+                nq[k] -= take;
+                cut -= take;
+            }
+        }
+        if (cut > 0) return 8;
     }
     for (uint32_t k = 0; k < scan.count; ++k) {
         if (nq[k] == q[k]) continue;

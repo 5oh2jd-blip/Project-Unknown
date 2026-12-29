@@ -1109,13 +1109,6 @@ void buildMenu() {
         MenuPage page;
         page.name = "MAIN";
         page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
-        system.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "UPDATE";
-        page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
-        page.items.push_back(MenuItem::makeActionWhen("Download & Install Update", actInstallUpdate, updateInstallReady));
         page.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
         page.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
         page.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
@@ -1123,6 +1116,13 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
         page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
         page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
+        system.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "UPDATE";
+        page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
+        page.items.push_back(MenuItem::makeActionWhen("Download & Install Update", actInstallUpdate, updateInstallReady));
         system.pages.push_back(page);
     }
     g_menu.push_back(system);
