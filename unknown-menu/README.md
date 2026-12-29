@@ -19,6 +19,9 @@ SDK in `sdk\vicehook` (copied from the old project) and MSVC.
 VISE loads its `xinput1_4.dll` proxy from the folder with `larp.exe`. In
 larp-more-better 0.9.x that is the game folder, not `bin\`.
 
+Use VISE 1.2.1 or later. The money options call VISE's own natives
+`VISE::_ADD_CASH` and `VISE::_BANK_DEBIT` (added in VISE 1.2.0).
+
 1. Copy these files from `bin\` of the VISE install into the game folder
    (beside `larp.exe`): `xinput1_4.dll`, `vise_core.dll`, `ViceHook.dll`,
    `vise.ini`, and the `profiles`, `plugins`, `scripts` folders.
@@ -211,3 +214,9 @@ helper scripts for this game build.
 - Remove from BuckMe can now go down to $0 instead of stopping at $1 per stack. It lowers all bank stacks and logs every stack.
 - Theme selector has 8 more presets: Pink, Teal, Indigo, Lime, Magenta, Sky, Rose and White.
 - Theme selector has a Custom entry, with Custom R, Custom G and Custom B choices (0-255 each). The values are saved in settings.ini as ui_r, ui_g and ui_b.
+
+## Version 0.9.21 (money through VISE, big update message, VISE 1.2.1)
+- Add Money and Remove Money now use VISE's money native (`VISE::_ADD_CASH`). It changes the wallet item and updates the game's money display (HUD, map and wheel menu). Add stops at the $20,000 wallet cap. Remove goes down to $0. The old direct edit stays as a fallback.
+- Remove from BuckMe now uses VISE's bank debit (`VISE::_BANK_DEBIT`). It books the game's own remove transaction, so the game counts the new balance and later bank payments still work. The old direct edit stays as a fallback.
+- Update results now show as a big message across the middle of the screen, even when the menu is closed. After an install the game waits 5 seconds before it closes, so the message can be read.
+- Works with VISE 1.2.1. VISE 1.2.0 showed "out of date" in the game; the game folder now has VISE 1.2.1.

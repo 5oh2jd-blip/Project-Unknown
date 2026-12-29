@@ -405,7 +405,7 @@ DWORD WINAPI worker(LPVOID param) {
                     ok = true;
                     g_available = false;
                     msg = "Update installed! Game will now close, relaunch to enjoy the update!";
-                    g_closeAt = GetTickCount64() + 3500;
+                    g_closeAt = GetTickCount64() + 5000;
                 }
                 DeleteFileW(zipPath.c_str());
                 deleteTree(extractDir);

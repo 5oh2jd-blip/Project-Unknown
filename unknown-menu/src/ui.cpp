@@ -33,6 +33,8 @@ int g_font = 0;       // menu font (Valty Demo) from createFont, 0 = default
 int g_logoFont = 0;   // logo font (Craze) from createFont, 0 = default
 int g_bg = -1;        // menu background picture (background.png), -1 = none
 float g_aspect = 16.0f / 9.0f;
+char g_notice[200] = {};       // big centred message (update results)
+ULONGLONG g_noticeUntil = 0;  // tick count when g_notice fades out
 
 // Dark grey background with an accent theme color.
 constexpr uint32_t C_PANEL = 0x121212D8;
@@ -265,6 +267,93 @@ float drawIcon(const IconSpec& ic, float x, float y, float S, float h, float ts,
     return w;
 }
 
+uint32_t withAlpha(uint32_t color, uint32_t alpha) {
+    return (color & 0xFFFFFF00u) | (((color & 0xFFu) * alpha) / 255u);
+}
+
+// Splits a long notice into two lines: after the first '!', '.' or ',' when there is one, else at a space near the middle.
+void splitNotice(const char* s, char* a, size_t an, char* b, size_t bn) {
+    a[0] = '\0';
+    b[0] = '\0';
+    if (!s || !*s) return;
+    const size_t len = std::strlen(s);
+    if (len <= 26) {
+        std::snprintf(a, an, "%s", s);
+        return;
+    }
+    size_t split = 0;
+    for (size_t i = 1; i + 1 < len; ++i) {
+        if ((s[i] == '!' || s[i] == '.' || s[i] == ',') && s[i + 1] == ' ') {
+            split = i + 1;
+            break;
+        }
+    }
+    if (!split) {
+        size_t best = 0, bestDist = len + 1;
+        for (size_t i = 1; i + 1 < len; ++i) {
+            if (s[i] == ' ') {
+                const size_t d = i > len / 2 ? i - len / 2 : len / 2 - i;
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+        }
+        split = best;
+    }
+    if (!split) {
+        std::snprintf(a, an, "%s", s);
+        return;
+    }
+    size_t l1 = split;
+    while (l1 > 0 && s[l1 - 1] == ' ') --l1;
+    if (l1 >= an) l1 = an - 1;
+    std::memcpy(a, s, l1);
+    a[l1] = '\0';
+    const char* rest = s + split;
+    while (*rest == ' ') ++rest;
+    std::snprintf(b, bn, "%s", rest);
+}
+
+// Big message across the middle of the screen. Drawn while the menu is open or closed.
+void drawNotice(uint32_t accent, ULONGLONG now) {
+    if (!g_notice[0]) return;
+    if (now >= g_noticeUntil) {
+        g_notice[0] = '\0';
+        return;
+    }
+    const float left = static_cast<float>(g_noticeUntil - now) / 1000.0f;
+    uint32_t alpha = 255;
+    if (left < 0.6f) {
+        alpha = static_cast<uint32_t>((left / 0.6f) * 255.0f);
+        if (alpha < 16) alpha = 16;
+    }
+    char l1[120] = {}, l2[120] = {};
+    splitNotice(g_notice, l1, sizeof(l1), l2, sizeof(l2));
+    const bool two = l2[0] != '\0';
+    const float w = 0.86f;
+    const float h = two ? 0.180f : 0.130f;
+    const float x = 0.5f - w * 0.5f;
+    const float y = 0.5f - h * 0.5f;
+    drawRect(x, y, w, h, withAlpha(0x0B0B0BF0u, alpha));
+    const uint32_t edge = withAlpha(accent, alpha);
+    const float t = 0.0022f;
+    drawRect(x, y, w, t, edge);
+    drawRect(x, y + h - t, w, t, edge);
+    drawRect(x, y, t, h, edge);
+    drawRect(x + w - t, y, t, h, edge);
+    drawRect(x + t, y + t, w - 2.0f * t, 0.0007f, withAlpha(accent, alpha / 3));
+    drawRect(x + t, y + h - t - 0.0007f, w - 2.0f * t, 0.0007f, withAlpha(accent, alpha / 3));
+    logoFit("PROJECT UNKNOWN", 0.5f, y + (two ? 0.012f : 0.014f), 0.016f, w * 0.5f, edge, 1);
+    const uint32_t textCol = withAlpha(0xF2F2F2FFu, alpha);
+    if (two) {
+        textFit(l1, 0.5f, y + 0.048f, 0.038f, w - 0.07f, textCol, 1);
+        textFit(l2, 0.5f, y + 0.103f, 0.026f, w - 0.07f, withAlpha(0xE0E0E0FFu, alpha), 1);
+    } else {
+        textFit(l1, 0.5f, y + 0.050f, 0.044f, w - 0.07f, textCol, 1);
+    }
+}
+
 }  // namespace
 
 void init(void* module) {
@@ -292,6 +381,12 @@ void init(void* module) {
     const std::wstring bgPath = dir + L"Project Unknown\\background.png";
     const std::string bgUtf8 = toUtf8(bgPath);
     g_bg = createTexture(bgUtf8.c_str());
+}
+
+void notice(const char* text, float seconds) {
+    std::snprintf(g_notice, sizeof(g_notice), "%s", text ? text : "");
+    if (seconds < 1.0f) seconds = 1.0f;
+    g_noticeUntil = GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000.0f);
 }
 
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
@@ -336,6 +431,9 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         std::snprintf(sb, sizeof(sb), "%.0f %s", v, kUnitLabels[u]);
         text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
     }
+
+    // Big centred message (update results), shown even when the menu is closed.
+    drawNotice(accent, now);
 
     if (!st.open || cats.empty()) {
         g_anim.wasOpen = false;

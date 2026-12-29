@@ -1767,6 +1767,7 @@ void scriptMain() {
         if (const char* updateMsg = update::tick()) {
             g_updateFound = update::available();
             setStatus(updateMsg);
+            ui::notice(updateMsg, 9.0f);
         }
         // Keep the game from reading keyboard, pad navigation and mouse while open.
         inblock::tick(g_state.open);

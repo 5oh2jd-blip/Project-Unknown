@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "main.h"
+#include "vh.h"
 
 extern void logGame(const char* text);
 
@@ -24,6 +25,12 @@ constexpr uint32_t kBankBucket = 0x545AA73Au; // the bank bucket (BuckMe and sav
 constexpr uint32_t kWalletBucket = 0x96F2DE61u; // the wallet cash bucket
 constexpr int64_t kBankCap = 999999999LL;
 constexpr int64_t kWalletCap = 20000LL;
+
+// VISE money natives (VISE 1.2.0 and later, hash from VISE's cash.hpp). They change the same inventory
+// items and also update the game's money display (HUD, map, wheel). VISE::_BANK_DEBIT uses the game's
+// own remove-items transaction, so BuckMe stays valid for spending and transfers.
+constexpr uint64_t kViseAddCash = 0x5649534543415331ull;    // VISE::_ADD_CASH (u32 pathset, i64 delta -> i64 balance)
+constexpr uint64_t kViseBankDebit = 0x56495345424B4442ull;  // VISE::_BANK_DEBIT (i64 amount -> i64 taken)
 
 constexpr uint64_t kQtyOff = 0x18, kDefOff = 0x38, kDefHashOff = 0x08;
 constexpr uint64_t kInfoRva = 0x0AB56E38;
@@ -251,6 +258,26 @@ int guardedCollect(uint64_t ped, uint32_t bucketHash, Scan* scan) {
 bool guardedWrite64(uint64_t address, int64_t value) {
     __try {
         *reinterpret_cast<volatile int64_t*>(address) = value;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Returns false when the call faults; *out gets the native's answer otherwise. A VISE native that is
+// not registered gives 0, so callers check the answer against the balance they expect.
+bool viseCash(uint32_t pathset, int64_t delta, int64_t* out) {
+    __try {
+        *out = callNative<int64_t>(kViseAddCash, pathset, delta);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool viseBankDebit(int64_t amount, int64_t* out) {
+    __try {
+        *out = callNative<int64_t>(kViseBankDebit, amount);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -580,12 +607,63 @@ Result withdraw(int64_t amount) {
     int64_t take = amount;
     if (take > r.before) take = r.before;
     const int64_t target = r.before - take;
+
+    // 1. VISE::_BANK_DEBIT: the game's own remove-items transaction on BuckMe's stacks. The game books
+    // the new balance itself, so the bank screens and later bank transactions stay correct.
+    int64_t taken = 0;
+    bool called = false;
+    for (int attempt = 0; attempt < 24; ++attempt) {
+        if (!viseBankDebit(take, &taken)) {
+            called = false;
+            break;
+        }
+        called = true;
+        if (taken != -1) break;  // -1: the previous debit is still being booked, or unavailable
+        WAIT(100);
+    }
+    char dbg[200];
+    std::snprintf(dbg, sizeof(dbg), "bank: withdraw %.0f via VISE _BANK_DEBIT: taken %.0f (called=%d, before %.0f, target %.0f)",
+                  static_cast<double>(take), static_cast<double>(taken), called ? 1 : 0, static_cast<double>(r.before),
+                  static_cast<double>(target));
+    logGame(dbg);
+    if (called && taken == take) {
+        for (int i = 0; i < 40; ++i) {
+            WAIT(100);
+            const int64_t v = balanceNow();
+            if (v >= 0 && v < r.before) {
+                r.ok = true;
+                r.after = v;
+                r.msg = "Removed from BuckMe.";
+                std::snprintf(dbg, sizeof(dbg), "bank: debit booked: %.0f -> %.0f after %d ms",
+                              static_cast<double>(r.before), static_cast<double>(v), (i + 1) * 100);
+                logGame(dbg);
+                return r;
+            }
+        }
+        r.ok = true;
+        r.after = target;
+        r.msg = "Removed from BuckMe.";
+        logGame("bank: debit booked, balance still updating");
+        return r;
+    }
+    if (called && taken < 0) {
+        r.after = balanceNow();
+        r.msg = "BuckMe is busy. Try again in a moment.";
+        return r;
+    }
+    if (called && taken == 0 && nativeExists(kViseBankDebit)) {
+        r.after = balanceNow();
+        r.msg = "BuckMe holds less than that.";
+        return r;
+    }
+
+    // 2. Older VISE without the debit native: change the bank item amounts directly.
     int64_t after = 0;
     const int code = directSetBank(target, &after);
-    char dbg[160];
-    std::snprintf(dbg, sizeof(dbg), "bank: withdraw %.0f: %.0f -> target %.0f, code %d, after %.0f", static_cast<double>(take),
+    char dbg2[160];
+    std::snprintf(dbg2, sizeof(dbg2), "bank: withdraw %.0f: %.0f -> target %.0f, code %d, after %.0f", static_cast<double>(take),
                   static_cast<double>(r.before), static_cast<double>(target), code, static_cast<double>(after));
-    logGame(dbg);
+    logGame(dbg2);
     if (code == 0 && after < r.before) {
         r.ok = true;
         r.after = after;
@@ -624,6 +702,24 @@ Result walletAdd(int64_t amount) {
     int64_t add = amount;
     if (add > kWalletCap - r.before) add = kWalletCap - r.before;
     const int64_t target = r.before + add;
+
+    // 1. VISE::_ADD_CASH: changes the wallet item and refreshes the game's money display (HUD, map,
+    // wheel). It also creates the cash item when the wallet is at $0.
+    int64_t vbal = -1;
+    if (viseCash(kWalletBucket, add, &vbal)) {
+        char dbg[200];
+        std::snprintf(dbg, sizeof(dbg), "wallet: add %.0f via VISE _ADD_CASH: returned %.0f (before %.0f, target %.0f)",
+                      static_cast<double>(add), static_cast<double>(vbal), static_cast<double>(r.before),
+                      static_cast<double>(target));
+        logGame(dbg);
+        if (vbal == target) {
+            r.ok = true;
+            r.after = vbal;
+            r.msg = "Added to wallet.";
+            return r;
+        }
+    }
+
     int64_t b2 = 0, after = 0;
     const int code = directSetWallet(target, &b2, &after);
     char dbg[160];
@@ -681,6 +777,25 @@ Result walletRemove(int64_t amount) {
     int64_t take = amount;
     if (take > r.before) take = r.before;
     const int64_t target = r.before - take;
+
+    // 1. VISE::_ADD_CASH with a negative delta: changes the wallet item and refreshes the game's display.
+    int64_t vbal = -1;
+    if (viseCash(kWalletBucket, -take, &vbal)) {
+        char dbg[200];
+        std::snprintf(dbg, sizeof(dbg), "wallet: remove %.0f via VISE _ADD_CASH: returned %.0f (before %.0f, target %.0f)",
+                      static_cast<double>(take), static_cast<double>(vbal), static_cast<double>(r.before),
+                      static_cast<double>(target));
+        logGame(dbg);
+        int64_t readback = -1;
+        const bool readOk = check() && guardedBalanceAt(kCashRva, &readback);
+        if (vbal == target && readOk && readback == target) {
+            r.ok = true;
+            r.after = readback;
+            r.msg = "Removed from wallet.";
+            return r;
+        }
+    }
+
     int64_t b2 = 0, after = 0;
     const int code = directSetWallet(target, &b2, &after);
     char dbg[160];
