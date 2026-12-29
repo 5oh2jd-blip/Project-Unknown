@@ -101,6 +101,13 @@ constexpr uint64_t N_NO_SHOCKING = 0xB1B1B1967B66B052ULL;
 constexpr uint64_t N_GET_ENTITY_UPRIGHT_VALUE = 0xAE9F3C41A9C67419ULL;
 constexpr uint64_t N_IS_ENTITY_IN_WATER = 0x53BB98DC221A3EDAULL;
 constexpr uint64_t N_SET_VEHICLE_SIREN = 0xBF8DB1700AE93DC1ULL;
+constexpr uint64_t N_SET_PED_CONFIG_FLAG = 0x40BE3B9CE6EC01B3ULL;
+constexpr uint64_t N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES = 0xC450180DA3DD9F1FULL;
+constexpr uint64_t N_DISABLE_FAR_ARTIFICIAL_LIGHTS = 0x953D811632D7B1D0ULL;
+constexpr uint64_t N_GET_INTERIOR_FROM_ENTITY = 0xA89B909E4BE89767ULL;
+constexpr uint64_t N_IS_VALID_INTERIOR = 0xA6086093FE83E4CEULL;
+constexpr uint64_t N_SET_PED_MAX_MOVE_BLEND_RATIO = 0xBD882D146BFE0D2DULL;
+constexpr uint64_t N_CLEAR_PED_MAX_MOVE_BLEND_RATIO = 0x213B0A1D34B279B2ULL;
 
 // Models
 constexpr uint64_t N_IS_MODEL_VALID = 0xF848F103C6D37271ULL;
@@ -350,6 +357,42 @@ bool cleanVehicle() {
     if (!exists(veh)) return false;
     callNative<void>(N_SET_VEHICLE_DIRT_LEVEL, veh, 0.0f);
     return true;
+}
+
+void setVehicleTyresCanBurst(Entity veh, bool can) {
+    if (!exists(veh)) return;
+    callNative<void>(N_SET_VEHICLE_TYRES_CAN_BURST, veh, can);
+}
+
+void setPedConfigFlag(Entity ped, int flag, bool on) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_PED_CONFIG_FLAG, ped, flag, on);
+}
+
+void clearAmbientBlockingSpheres() {
+    if (nativeExists(N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES))
+        callNative<void>(N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES);
+}
+
+void disableFarArtificialLights(bool on) {
+    if (!nativeExists(N_DISABLE_FAR_ARTIFICIAL_LIGHTS)) return;
+    callNative<void>(N_DISABLE_FAR_ARTIFICIAL_LIGHTS, on);
+}
+
+bool inInterior(Entity ped) {
+    if (!exists(ped)) return false;
+    const int32_t id = callNative<int32_t>(N_GET_INTERIOR_FROM_ENTITY, ped);
+    return callNative<bool>(N_IS_VALID_INTERIOR, id);
+}
+
+void setPedMaxMoveBlendRatio(Entity ped, float ratio) {
+    if (!exists(ped)) return;
+    callNative<void>(N_SET_PED_MAX_MOVE_BLEND_RATIO, ped, ratio);
+}
+
+void clearPedMaxMoveBlendRatio(Entity ped) {
+    if (!exists(ped)) return;
+    callNative<void>(N_CLEAR_PED_MAX_MOVE_BLEND_RATIO, ped);
 }
 
 bool boostVehicle() {
@@ -823,6 +866,22 @@ void applyHandling(Entity veh, float grip, float brakeForceMult, float massKg, f
 bool paintVehicle(int slot, uint32_t rgb) {
     Entity veh = playerVehicle();
     if (!exists(veh)) return false;
+    return vehiclePaintNearest(veh, slot, rgb, nullptr, nullptr, nullptr) != 0;
+}
+
+// Paints only when the nearest game paint part is different from LASTPART, so the
+// same part is not put on again and again while an RGB blend moves slowly.
+bool paintVehicleIfChanged(int slot, uint32_t rgb, uint32_t* lastPart) {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    uint32_t part = 0;
+    if (paintNearest(slot, rgb, &part, nullptr, nullptr) && part != 0) {
+        if (part == *lastPart) return true;
+        if (vehiclePaintNearest(veh, slot, rgb, nullptr, nullptr, nullptr) == 0) return false;
+        *lastPart = part;
+        return true;
+    }
+    *lastPart = 0;
     return vehiclePaintNearest(veh, slot, rgb, nullptr, nullptr, nullptr) != 0;
 }
 

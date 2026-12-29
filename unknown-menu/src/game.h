@@ -72,6 +72,14 @@ void applyHandling(Entity veh, float grip, float brakeForceMult, float massKg, f
 void setSiren(Entity veh, bool on);
 bool teleportForward();
 bool paintVehicle(int slot, uint32_t rgb);
+bool paintVehicleIfChanged(int slot, uint32_t rgb, uint32_t* lastPart);
+void setVehicleTyresCanBurst(Entity veh, bool can);
+void setPedConfigFlag(Entity ped, int flag, bool on);
+void clearAmbientBlockingSpheres();
+void disableFarArtificialLights(bool on);
+bool inInterior(Entity ped);
+void setPedMaxMoveBlendRatio(Entity ped, float ratio);
+void clearPedMaxMoveBlendRatio(Entity ped);
 void nitrousTick(Entity veh, bool on);
 bool removeTracker();
 bool addMoney(int64_t amount);

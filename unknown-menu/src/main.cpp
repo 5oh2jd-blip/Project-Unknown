@@ -105,14 +105,25 @@ bool g_effectApplied = false;
 bool g_firstPersonApplied = false;
 ULONGLONG g_firstPersonNext = 0;
 ULONGLONG g_effectNext = 0;
+ULONGLONG g_effectCheckAt = 0;
+int g_effectCheckIndex = 0;
 ULONGLONG g_rbNext = 0;
 float g_rbT = 0.0f;
 int g_rbFrom = 1;
 int g_rbTo = 2;
 uint32_t g_rbLastRgb = 0;
+uint32_t g_rbLastPart[3] = {};
+Entity g_rbVeh{};
 uint32_t g_recoilWeapons[16] = {};
 int g_recoilCount = 0;
 bool g_effectNightActive = false;
+bool g_neverDrown = false;
+bool g_noCriticalHits = false;
+bool g_sprintIndoors = false;
+bool g_sprintCapHeld = false;
+bool g_noRestrictedAreas = false;
+bool g_bulletproofTyres = false;
+bool g_blackout = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -238,12 +249,11 @@ constexpr int kUiTransparencyCount = 9;
 constexpr uint64_t kOwnerRecoil = 0x50552D5245434F49ULL;  // "PU-RECOI"
 constexpr uint64_t N_SET_NIGHTVISION = 0x2F40D851A5AE175EULL;
 constexpr uint64_t N_GET_USING_NIGHTVISION = 0x52ABE06D336CE110ULL;
+constexpr uint64_t N_GET_TIMECYCLE_MODIFIER_INDEX = 0x6C1D4C2C58FAC6BDULL;
 constexpr uint64_t N_CLEAR_TIMECYCLE_MODIFIER = 0x29CB6E04F1C0B50DULL;
 constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_STRENGTH = 0x3AB3C0C80248B363ULL;
 constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_BY_HASH = 0xDF6B189FEBC2F881ULL;
-constexpr uint64_t N_PLAY_ANIMPOSTFX_STACKHASH = 0x4750A74C6472A2B3ULL;
-constexpr uint64_t N_STOP_ANIMPOSTFX_STACKHASH = 0x0A91EC79125A3413ULL;
-constexpr uint32_t kNightVisionPostFx = 0xBA6F5E18u;  // verified 1.0.2.1 NightVision stack
+constexpr uint64_t N_ANIMPOSTFX_STOP_ALL = 0xB39B02DE99A9F5F2ULL;
 
 // ---- Globals --------------------------------------------------------------
 HMODULE g_module = nullptr;
@@ -408,6 +418,12 @@ void saveSettings() {
                  "siren_traffic=%d\n"
                  "rainbow_paint=%d\n"
                  "screen_effect=%d\n"
+                 "never_drown=%d\n"
+                 "no_critical_hits=%d\n"
+                 "sprint_indoors=%d\n"
+                 "no_restricted_areas=%d\n"
+                 "bulletproof_tyres=%d\n"
+                 "blackout=%d\n"
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
@@ -431,7 +447,8 @@ void saveSettings() {
                  g_hasSavedPos ? 1 : 0, static_cast<int>(g_savedPosX * 100.0f), static_cast<int>(g_savedPosY * 100.0f),
                  static_cast<int>(g_savedPosZ * 100.0f), g_moneyIndex,
                  g_noRecoil ? 1 : 0, g_firstPerson ? 1 : 0, g_sirenTraffic ? 1 : 0, g_rainbowPaint ? 1 : 0,
-                 g_screenEffectIndex,
+                 g_screenEffectIndex, g_neverDrown ? 1 : 0, g_noCriticalHits ? 1 : 0, g_sprintIndoors ? 1 : 0,
+                 g_noRestrictedAreas ? 1 : 0, g_bulletproofTyres ? 1 : 0, g_blackout ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
     std::fclose(f);
@@ -524,6 +541,12 @@ void loadSettings() {
         else if (std::strcmp(key, "siren_traffic") == 0) g_sirenTraffic = value != 0;
         else if (std::strcmp(key, "rainbow_paint") == 0) g_rainbowPaint = value != 0;
         else if (std::strcmp(key, "screen_effect") == 0) g_screenEffectIndex = value;
+        else if (std::strcmp(key, "never_drown") == 0) g_neverDrown = value != 0;
+        else if (std::strcmp(key, "no_critical_hits") == 0) g_noCriticalHits = value != 0;
+        else if (std::strcmp(key, "sprint_indoors") == 0) g_sprintIndoors = value != 0;
+        else if (std::strcmp(key, "no_restricted_areas") == 0) g_noRestrictedAreas = value != 0;
+        else if (std::strcmp(key, "bulletproof_tyres") == 0) g_bulletproofTyres = value != 0;
+        else if (std::strcmp(key, "blackout") == 0) g_blackout = value != 0;
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
@@ -981,6 +1004,18 @@ void actTeleportForward() {
     setStatus(game::teleportForward() ? "Moved forward 6 m." : "No player.");
 }
 
+void actTeleportSpace() {
+    Entity target = game::playerVehicle();
+    if (!game::exists(target)) target = game::playerPed();
+    if (!game::exists(target)) {
+        setStatus("No player.");
+        return;
+    }
+    Vector3 p = game::coords(target);
+    p.z = 4000.0f;
+    setStatus(game::teleportToPos(p) ? "Teleported to 4000 m." : "No player.");
+}
+
 void recoilApply(Entity ped);
 void recoilClear();
 void applyEffect(bool announce);
@@ -1050,6 +1085,17 @@ void actResetToggles() {
     if (game::exists(veh)) game::setVehicleProtected(veh, false);
     if (g_guardedVeh.valid() && game::exists(g_guardedVeh)) game::setVehicleProtected(g_guardedVeh, false);
     g_guardedVeh = {};
+    g_neverDrown = g_noCriticalHits = g_sprintIndoors = g_sprintCapHeld = false;
+    g_noRestrictedAreas = g_bulletproofTyres = g_blackout = false;
+    if (game::exists(ped)) {
+        game::setPedConfigFlag(ped, 211, true);
+        game::setPedConfigFlag(ped, 209, false);
+        game::clearPedMaxMoveBlendRatio(ped);
+    }
+    if (game::exists(veh)) game::setVehicleTyresCanBurst(veh, true);
+    game::disableFarArtificialLights(false);
+    g_rbVeh = {};
+    for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
     saveSettings();
     setStatus("All toggles reset.");
 }
@@ -1067,9 +1113,11 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
         page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
         page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
+        page.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
         page.items.push_back(MenuItem::makeToggle("No Ragdoll", &g_noRagdoll));
         page.items.push_back(MenuItem::makeToggle("No Vehicle Ejection", &g_noEject));
         page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
+        page.items.push_back(MenuItem::makeToggle("Never Drown", &g_neverDrown));
         page.items.push_back(MenuItem::makeToggle("Fast Health Regen", &g_healthRegen));
         page.items.push_back(MenuItem::makeToggle("Unlimited Focus", &g_focus));
         page.items.push_back(MenuItem::makeAction("Refill Focus", actRefillFocus));
@@ -1100,6 +1148,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeChoice("Wanted Level", &g_wantedLevel, kStarNames, kStarCount));
         page.items.push_back(MenuItem::makeAction("Clear Wanted", actClearWanted));
         page.items.push_back(MenuItem::makeToggle("Everyone Ignores You", &g_everyoneIgnore));
+        page.items.push_back(MenuItem::makeToggle("No Restricted Areas", &g_noRestrictedAreas));
         player.pages.push_back(page);
     }
     {
@@ -1107,6 +1156,7 @@ void buildMenu() {
         page.name = "MOVEMENT";
         page.items.push_back(MenuItem::makeToggle("Noclip", &g_noclip));
         page.items.push_back(MenuItem::makeToggle("First Person View", &g_firstPerson));
+        page.items.push_back(MenuItem::makeToggle("Sprint Indoors", &g_sprintIndoors));
         page.items.push_back(MenuItem::makeChoice("Run Speed", &g_runSpeedIndex, kRunNames, kRunCount));
         page.items.push_back(MenuItem::makeToggle("Super Jump", &g_superJump));
         page.items.push_back(MenuItem::makeChoice("Jump Height", &g_jumpHeightIndex, kJumpNames, kJumpCount));
@@ -1124,6 +1174,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Vehicle God Mode", &g_vehicleGod));
         page.items.push_back(MenuItem::makeToggle("Auto Repair", &g_autoRepair));
         page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
+        page.items.push_back(MenuItem::makeToggle("Bulletproof Tyres", &g_bulletproofTyres));
         page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
         page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
         page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
@@ -1199,6 +1250,7 @@ void buildMenu() {
     move.items.push_back(MenuItem::makeAction("Teleport to Waypoint", actTeleport));
     move.items.push_back(MenuItem::makeAction("Move Up 3 m", actNudge));
     move.items.push_back(MenuItem::makeAction("Move Forward 6 m", actTeleportForward));
+    move.items.push_back(MenuItem::makeAction("Teleport to 4000 m", actTeleportSpace));
     move.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
     move.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
     g_menu.push_back(move);
@@ -1210,6 +1262,7 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
     world.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
     world.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
+    world.items.push_back(MenuItem::makeToggle("Blackout (No City Lights)", &g_blackout));
     world.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
     world.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
     world.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
@@ -1323,8 +1376,9 @@ void clearEffectState() {
     if (nativeExists(N_CLEAR_TIMECYCLE_MODIFIER)) callNative<void>(N_CLEAR_TIMECYCLE_MODIFIER);
     if (nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) callNative<void>(N_SET_TIMECYCLE_MODIFIER_STRENGTH, 1.0f);
     if (g_effectNightActive) {
-        if (nativeExists(N_STOP_ANIMPOSTFX_STACKHASH)) callNative<void>(N_STOP_ANIMPOSTFX_STACKHASH, kNightVisionPostFx);
         if (nativeExists(N_SET_NIGHTVISION)) callNative<void>(N_SET_NIGHTVISION, FALSE);
+        // Also stop any old post effect stack so the screen returns to normal.
+        if (nativeExists(N_ANIMPOSTFX_STOP_ALL)) callNative<void>(N_ANIMPOSTFX_STOP_ALL);
         g_effectNightActive = false;
     }
 }
@@ -1341,17 +1395,14 @@ void applyEffect(bool announce) {
     bool okAny = false;
     char path[96] = "none";
     if (idx == 1) {
-        const bool postfx = nativeExists(N_PLAY_ANIMPOSTFX_STACKHASH);
-        const bool vision = nativeExists(N_SET_NIGHTVISION);
-        if (postfx) callNative<void>(N_PLAY_ANIMPOSTFX_STACKHASH, kNightVisionPostFx);
-        if (vision) callNative<void>(N_SET_NIGHTVISION, TRUE);
-        if (postfx || vision) {
+        // Only the game's own night vision. The extra post effect stack from
+        // 0.9.24 doubled the filter, so it is not used any more.
+        if (nativeExists(N_SET_NIGHTVISION)) {
+            callNative<void>(N_SET_NIGHTVISION, TRUE);
             g_effectNightActive = true;
             okAny = true;
+            std::snprintf(path, sizeof(path), "SET_NIGHTVISION");
         }
-        const bool usingNow = nativeExists(N_GET_USING_NIGHTVISION) ? callNative<bool>(N_GET_USING_NIGHTVISION) : false;
-        std::snprintf(path, sizeof(path), "postfx=%d set_nightvision=%d using=%d", postfx ? 1 : 0, vision ? 1 : 0,
-                      usingNow ? 1 : 0);
     } else if (idx == 2 || idx == 3) {
         const char* modName = (idx == 2) ? "drunk" : "underwater";
         if (nativeExists(N_SET_TIMECYCLE_MODIFIER_BY_HASH) && nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) {
@@ -1362,6 +1413,8 @@ void applyEffect(bool announce) {
         }
     }
     g_effectApplied = okAny;
+    g_effectCheckIndex = idx;
+    g_effectCheckAt = GetTickCount64() + 900;
     char msg[160];
     std::snprintf(msg, sizeof(msg), "effect: %s via %s %s", kEffectNames[idx], path, okAny ? "ok" : "failed");
     appendLog(msg);
@@ -1505,9 +1558,32 @@ void onToggleChanged(const MenuItem& it, bool on) {
             g_rbFrom = 1;
             g_rbTo = 2;
             g_rbLastRgb = 0;
+            g_rbVeh = {};
+            for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
         }
         appendLog(on ? "rainbow: on" : "rainbow: off");
         setStatus(on ? "Rainbow Paint on." : "Rainbow Paint off.");
+    } else if (it.toggle == &g_neverDrown) {
+        if (hasPed) game::setPedConfigFlag(ped, 211, !on);
+        setStatus(on ? "Never Drown on." : "Never Drown off.");
+    } else if (it.toggle == &g_noCriticalHits) {
+        if (hasPed) game::setPedConfigFlag(ped, 209, on);
+        setStatus(on ? "No Critical Hits on." : "No Critical Hits off.");
+    } else if (it.toggle == &g_sprintIndoors) {
+        if (!on && g_sprintCapHeld) {
+            if (hasPed) game::clearPedMaxMoveBlendRatio(ped);
+            g_sprintCapHeld = false;
+        }
+        setStatus(on ? "Sprint Indoors on." : "Sprint Indoors off.");
+    } else if (it.toggle == &g_noRestrictedAreas) {
+        setStatus(on ? "No Restricted Areas on." : "No Restricted Areas off.");
+    } else if (it.toggle == &g_bulletproofTyres) {
+        Entity v = game::playerVehicle();
+        if (game::exists(v)) game::setVehicleTyresCanBurst(v, !on);
+        setStatus(on ? "Bulletproof Tyres on." : "Bulletproof Tyres off.");
+    } else if (it.toggle == &g_blackout) {
+        game::disableFarArtificialLights(on);
+        setStatus(on ? "Blackout on. City lights are off." : "Blackout off. City lights are on.");
     } else if (it.toggle == &g_siren) {
         Entity veh = game::playerVehicle();
         if (on) {
@@ -1895,6 +1971,8 @@ void tickApply() {
     if (g_neverWanted) game::holdNeverWanted(ped);
     if (g_infiniteAmmo && ped != g_lastPed) game::setInfiniteAmmo(ped, true);
     if (g_noRagdoll) game::setNoRagdoll(ped, true);
+    if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
+    if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
     if (g_stamina) game::restoreStamina(ped);
     if (g_invisible) game::setEntityVisible(ped, false);
     if (g_policeIgnore) game::setPoliceIgnore(ped, true);
@@ -1916,6 +1994,17 @@ void tickApply() {
     }
     Entity tuneVeh = game::playerVehicle();
     g_speedMps = game::vehicleSpeed(tuneVeh);
+    if (g_sprintIndoors || g_sprintCapHeld) {
+        const bool walking = !game::exists(tuneVeh) && !g_noclip;
+        if (g_sprintIndoors && walking && game::inInterior(ped)) {
+            game::setPedMaxMoveBlendRatio(ped, 3.0f);
+            g_sprintCapHeld = true;
+        } else if (g_sprintCapHeld) {
+            game::clearPedMaxMoveBlendRatio(ped);
+            g_sprintCapHeld = false;
+        }
+    }
+    if (g_bulletproofTyres && game::exists(tuneVeh)) game::setVehicleTyresCanBurst(tuneVeh, false);
     if (g_trafficIndex != 4 || g_pedsIndex != 4) {
         game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
                            g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
@@ -1947,38 +2036,36 @@ void tickApply() {
         sirenTrafficRelease();
     }
     if (g_rainbowPaint && game::exists(tuneVeh)) {
-        if (g_rbNext == 0) {
+        if (g_rbNext == 0 || g_rbVeh != tuneVeh) {
             g_rbFrom = 1;
             g_rbTo = 2;
             g_rbT = 0.0f;
             g_rbLastRgb = 0;
+            for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
+            g_rbVeh = tuneVeh;
             g_rbNext = now;
         }
-        g_rbT += dt / 2.4f;
+        g_rbT += dt / 4.5f;
         while (g_rbT >= 1.0f) {
             g_rbT -= 1.0f;
             g_rbFrom = g_rbTo;
             g_rbTo = 1 + (g_rbTo % (kPaintCount - 1));
         }
-        if (now >= g_rbNext) {
-            g_rbNext = now + 40;
-            const uint32_t c0 = kPaintRgb[g_rbFrom];
-            const uint32_t c1 = kPaintRgb[g_rbTo];
-            float t = g_rbT;
-            if (t < 0.0f) t = 0.0f;
-            if (t > 1.0f) t = 1.0f;
-            t = t * t * (3.0f - 2.0f * t);  // ease in and out so color speed changes softly
-            const float inv = 1.0f - t;
-            const uint32_t rbR = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * inv + ((c1 >> 16) & 0xFFu) * t);
-            const uint32_t rbG = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * inv + ((c1 >> 8) & 0xFFu) * t);
-            const uint32_t rbB = static_cast<uint32_t>((c0 & 0xFFu) * inv + (c1 & 0xFFu) * t);
-            const uint32_t rgb = (rbR << 16) | (rbG << 8) | rbB;
-            if (rgb != g_rbLastRgb) {
-                g_rbLastRgb = rgb;
-                game::paintVehicle(1, rgb);
-                game::paintVehicle(2, rgb);
-                game::paintVehicle(3, rgb);
-            }
+        const uint32_t c0 = kPaintRgb[g_rbFrom];
+        const uint32_t c1 = kPaintRgb[g_rbTo];
+        float t = g_rbT;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        t = t * t * (3.0f - 2.0f * t);  // ease in and out so color speed changes softly
+        const float inv = 1.0f - t;
+        const uint32_t rbR = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * inv + ((c1 >> 16) & 0xFFu) * t);
+        const uint32_t rbG = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * inv + ((c1 >> 8) & 0xFFu) * t);
+        const uint32_t rbB = static_cast<uint32_t>((c0 & 0xFFu) * inv + (c1 & 0xFFu) * t);
+        const uint32_t rgb = (rbR << 16) | (rbG << 8) | rbB;
+        if (rgb != g_rbLastRgb) {
+            g_rbLastRgb = rgb;
+            // Put a paint part on only when the nearest game colour changes.
+            for (int slot = 1; slot <= 3; ++slot) game::paintVehicleIfChanged(slot, rgb, &g_rbLastPart[slot - 1]);
         }
     }
     if (now >= nextSlowTick) {
@@ -1998,9 +2085,22 @@ void tickApply() {
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
         if (g_noRecoil) recoilApply(ped);
+        if (g_noRestrictedAreas) game::clearAmbientBlockingSpheres();
+        if (g_blackout) game::disableFarArtificialLights(true);
         if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
             g_effectNext = now + 2000;
             applyEffect(false);
+        }
+        if (g_effectCheckAt != 0 && now >= g_effectCheckAt) {
+            g_effectCheckAt = 0;
+            const bool usingNV = nativeExists(N_GET_USING_NIGHTVISION) ? callNative<bool>(N_GET_USING_NIGHTVISION) : false;
+            const int32_t tcIdx = nativeExists(N_GET_TIMECYCLE_MODIFIER_INDEX)
+                                      ? callNative<int32_t>(N_GET_TIMECYCLE_MODIFIER_INDEX)
+                                      : -1;
+            char emsg[160];
+            std::snprintf(emsg, sizeof(emsg), "effect: check %s usingNightVision=%d tcIndex=%d nightActive=%d",
+                          kEffectNames[g_effectCheckIndex], usingNV ? 1 : 0, tcIdx, g_effectNightActive ? 1 : 0);
+            appendLog(emsg);
         }
         if (g_firstPerson && !g_firstPersonApplied && now >= g_firstPersonNext) {
             g_firstPersonNext = now + 2000;
@@ -2076,6 +2176,9 @@ void initOnce() {
     if (g_slowMotion) game::setTimeScale(0.3f);
     if (g_noRandomPolice) game::setRandomPolice(true);
     if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);
+    if (g_blackout) game::disableFarArtificialLights(true);
+    if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
+    if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
 
     char msg[160];
     std::snprintf(msg, sizeof(msg), "init: ped=%d playerPedHash=%d weather=%d vehicle=%d keyImports=%d",

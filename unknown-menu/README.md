@@ -241,3 +241,15 @@ helper scripts for this game build.
 - Screen Effect Night Vision, Drunk and Underwater now use the game's own 1.0.2.1 calls: the verified NightVision post effect with the night vision mode, and the game's `drunk` and `underwater` timecycle filters. The old screen values that made the view look wrong are gone.
 - No Recoil now also lowers the minimum recoil, batch spread, run-and-gun spread and long-range minimum. This removes more of the kick.
 - Rainbow Paint changes color slower (2.4 seconds per color) and eases in and out, so each color change is smooth.
+
+## Version 0.9.25 (effect fix, smoother rainbow, player and vehicle batch)
+- Screen Effect Night Vision now uses only the game's own night vision. The extra post effect from 0.9.24 was removed because it doubled the filter. Drunk and Underwater still use the game's `drunk` and `underwater` filters.
+- Rainbow Paint now takes 4.5 seconds per color and only puts a paint part on the car when the nearest game color changes. The same paint is no longer put on again every frame.
+- Player: No Critical Hits (PLAYER > MAIN) stops headshots and critical hits.
+- Player: Never Drown (PLAYER > MAIN) turns off drowning.
+- Player: Sprint Indoors (PLAYER > MOVEMENT) lets you sprint inside buildings.
+- Player: No Restricted Areas (PLAYER > WANTED) clears the game's restricted area blocks.
+- Vehicle: Bulletproof Tyres (VEHICLE > MAIN) stops your tyres from bursting.
+- World: Blackout (No City Lights) (WORLD) turns off distant city lights.
+- Teleport: Teleport to 4000 m (TELEPORT) sends you high above your current X and Y position.
+- All new toggles are saved in `settings.ini`.
