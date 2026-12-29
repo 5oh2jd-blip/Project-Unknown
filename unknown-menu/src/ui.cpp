@@ -20,6 +20,7 @@ extern float g_uiOffX;
 extern float g_uiOffY;
 extern int g_uiSizeIndex;
 extern int g_uiThemeIndex;
+extern int g_uiTransparencyIndex;
 extern int g_uiCustomR, g_uiCustomG, g_uiCustomB;
 extern int g_inputKind;
 extern bool g_textMode;
@@ -464,7 +465,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
 
     const float rx = gx + 0.0050f * S;
     const float rw = gw - 0.0100f * S;
-    const float titleY = gy + 0.0405f * S;
+    const float titleY = gy + 0.0372f * S;
     const float listTop = gy + 0.0535f * S;
     const float footerTop = gy + gh - 0.0405f * S;
     const float catRowH = 0.0370f * S;
@@ -473,10 +474,13 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     const float itemRowBox = itemRowH - 0.0032f * S;
 
     // Panel: dark grey base, ornate frame picture blended in (slightly see-through).
-    drawRect(px, py, pw, ph, C_PANEL);
+    const int transIdx = (g_uiTransparencyIndex < 0 || g_uiTransparencyIndex > 8) ? 0 : g_uiTransparencyIndex;
+    const float panelAlpha = 1.0f - 0.1f * static_cast<float>(transIdx);
+    const uint32_t panelAlpha255 = static_cast<uint32_t>(panelAlpha * 255.0f);
+    drawRect(px, py, pw, ph, withAlpha(C_PANEL, panelAlpha255));
     if (g_bg >= 0) {
-        drawImage(g_bg, px, py, pw, ph, 0.84f);
-        drawRect(px, py, pw, ph, 0x10101044);
+        drawImage(g_bg, px, py, pw, ph, 0.84f * panelAlpha);
+        drawRect(px, py, pw, ph, withAlpha(0x10101044u, panelAlpha255));
     }
     // Theme glow and a thin line along the inside of the frame opening.
     for (int i = 0; i < 6; ++i) {
@@ -566,7 +570,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         char title[80];
         std::snprintf(title, sizeof(title), "%s / PAGES", cat.name);
         textFit(title, rxc, titleY, 0.0112f * S, rw, accent, 0);
-        drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+        drawRect(rxc, listTop - 0.0016f * S, rw, 0.0008f * S, C_LINE);
 
         int& sel = st.subSel[st.cat];
         const int count = static_cast<int>(cat.pages.size());
@@ -618,7 +622,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         // Page 2: items of the selected category (or sub-page).
         if (std::strcmp(cat.name, "CREDITS") == 0) {
             textFit("CREDITS", rxc, titleY, 0.0112f * S, rw, accent, 0);
-            drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+            drawRect(rxc, listTop - 0.0016f * S, rw, 0.0008f * S, C_LINE);
             static const char* const kUrls[] = {"https://github.com/larp-more-better/larp-more-better",
                                                  "https://github.com/ACDevkit/Kerosene",
                                                  "https://www.1001fonts.com/craze-font.html",
@@ -671,7 +675,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                 std::snprintf(title, sizeof(title), "%s", cat.name);
             }
             textFit(title, rxc, titleY, 0.0112f * S, rw, accent, 0);
-            drawRect(rxc, listTop - 0.0032f * S, rw, 0.0008f * S, C_LINE);
+            drawRect(rxc, listTop - 0.0016f * S, rw, 0.0008f * S, C_LINE);
 
             int& sel = *selPtr;
             int& scroll = *scrollPtr;

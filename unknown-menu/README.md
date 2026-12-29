@@ -229,3 +229,10 @@ helper scripts for this game build.
 - New: Rainbow Paint toggle (VEHICLE > MODS). Cycles the paint color of the car you drive.
 - New: Screen Effect choice (WORLD): Off, Night Vision, Drunk, Underwater.
 - All new options are saved in `settings.ini`.
+
+## Version 0.9.23 (recoil and effect fixes, smooth rainbow, transparency, header line)
+- No Recoil now uses VISE's weapon tuning API. It lowers spread, recoil bloom and speeds up aim recovery for the weapon in your hands. It needs VISE 1.2.1 or later.
+- Screen Effect Night Vision, Drunk and Underwater now use the game's timecycle modifiers when loaded, with VISE timecycle values as a fallback. Drunk also makes the player stumble.
+- Rainbow Paint now blends smoothly from one color to the next instead of switching at once.
+- New: SYSTEM > MAIN > Transparency (0% to 80%). It changes how see-through the menu panel is and is saved as `ui_transparency` in `settings.ini`.
+- Header title moved up and the divider line moved down, so the line no longer crosses the page title under the logo.

@@ -21,11 +21,13 @@
 #include "gameinput.h"
 #include "bank.h"
 #include "update.h"
+#include "vise_api.h"
 
 float g_uiOffX = 0.0f;
 float g_uiOffY = 0.0f;
 int g_uiSizeIndex = 1;
 int g_uiThemeIndex = 0;
+int g_uiTransparencyIndex = 0;
 int g_uiCustomR = 229, g_uiCustomG = 57, g_uiCustomB = 53;
 int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
 bool g_textMode = false;  // model name entry popup
@@ -102,12 +104,19 @@ bool g_recoilWarned = false;
 bool g_effectApplied = false;
 bool g_firstPersonApplied = false;
 ULONGLONG g_firstPersonNext = 0;
-ULONGLONG g_recoilNext = 0;
-ULONGLONG g_rainbowNext = 0;
 ULONGLONG g_effectNext = 0;
-int g_rainbowIdx = 0;
+ULONGLONG g_rbNext = 0;
+float g_rbT = 0.0f;
+int g_rbFrom = 1;
+int g_rbTo = 2;
+uint32_t g_rbLastRgb = 0;
 uint32_t g_recoilWeapons[16] = {};
 int g_recoilCount = 0;
+uint32_t g_effectVars[16] = {};
+int g_effectVarCount = 0;
+bool g_effectNightActive = false;
+bool g_effectDrunkActive = false;
+Entity g_effectDrunkPed{};
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -223,8 +232,49 @@ const float kVJumpVals[] = {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 10.0f};
 constexpr int kVJumpCount = 6;
 
 const char* const kEffectNames[] = {"Off", "Night Vision", "Drunk", "Underwater"};
-const char* const kEffectKeys[] = {"", "EquipmentNightVision", "drunk", "underwater"};
 constexpr int kEffectCount = 4;
+
+const char* const kUiTransparencyNames[] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%"};
+constexpr int kUiTransparencyCount = 9;
+
+// VISE core owners and native ids used by No Recoil and the screen effects.
+constexpr uint64_t kOwnerRecoil = 0x50552D5245434F49ULL;  // "PU-RECOI"
+constexpr uint64_t kOwnerEffect = 0x50552D4546464543ULL;  // "PU-EFFEC"
+constexpr uint64_t N_SET_NIGHTVISION = 0x2F40D851A5AE175EULL;
+constexpr uint64_t N_GET_USING_NIGHTVISION = 0x52ABE06D336CE110ULL;
+constexpr uint64_t N_SET_PED_DRUNKNESS = 0xA4FB052CBF9330AAULL;
+constexpr uint64_t N_RESET_PED_DRUNKNESS = 0x11F9F41C1A1C8E20ULL;
+constexpr uint64_t N_VISE_TC_SET_VAR = 0x5649534554435631ULL;
+constexpr uint64_t N_VISE_TC_CLEAR_VAR = 0x5649534554435630ULL;
+
+struct EffectVarDef {
+    const char* name;
+    uint32_t hash;
+    float value;
+};
+const EffectVarDef kDrunkVars[] = {
+    {"postfx_chromatic_aberration", 0xB0709481u, 1.4f},
+    {"postfx_intensity_bloom", 0x5023E4B8u, 6.0f},
+    {"postfx_vignette_intensity", 0xC51C8494u, 2.0f},
+    {"postfx_contrast_amount", 0xAD957EFFu, 0.85f},
+    {"postfx_noise", 0xAA4D2860u, 0.6f},
+    {"postfx_desaturation", 0x66C4FCF2u, 0.55f},
+    {"postfx_exposure", 0xE23A8279u, 0.30f},
+};
+constexpr int kDrunkVarCount = static_cast<int>(sizeof(kDrunkVars) / sizeof(kDrunkVars[0]));
+const EffectVarDef kUnderwaterVars[] = {
+    {"postfx_desaturation", 0x66C4FCF2u, 0.35f},
+    {"postfx_vignette_intensity", 0xC51C8494u, 2.2f},
+    {"local_atmosphere_fog_density", 0x1FB58908u, 0.06f},
+    {"local_atmosphere_sky_col_r", 0x8C2A20CCu, 0.25f},
+    {"local_atmosphere_sky_col_g", 0x9BE44044u, 0.60f},
+    {"local_atmosphere_sky_col_b", 0xE4475109u, 0.85f},
+    {"postfx_exposure", 0xE23A8279u, -0.40f},
+    {"postfx_contrast_amount", 0xAD957EFFu, 0.85f},
+    {"postfx_chromatic_aberration", 0xB0709481u, 0.8f},
+    {"postfx_intensity_bloom", 0x5023E4B8u, 4.5f},
+};
+constexpr int kUnderwaterVarCount = static_cast<int>(sizeof(kUnderwaterVars) / sizeof(kUnderwaterVars[0]));
 
 // ---- Globals --------------------------------------------------------------
 HMODULE g_module = nullptr;
@@ -395,7 +445,8 @@ void saveSettings() {
                  "ui_theme=%d\n"
                  "ui_r=%d\n"
                  "ui_g=%d\n"
-                 "ui_b=%d\n",
+                 "ui_b=%d\n"
+                 "ui_transparency=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -413,7 +464,7 @@ void saveSettings() {
                  g_noRecoil ? 1 : 0, g_firstPerson ? 1 : 0, g_sirenTraffic ? 1 : 0, g_rainbowPaint ? 1 : 0,
                  g_screenEffectIndex,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
-                 g_uiCustomR, g_uiCustomG, g_uiCustomB);
+                 g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
     std::fclose(f);
 }
 
@@ -485,6 +536,7 @@ void loadSettings() {
         else if (std::strcmp(key, "ui_r") == 0) g_uiCustomR = value;
         else if (std::strcmp(key, "ui_g") == 0) g_uiCustomG = value;
         else if (std::strcmp(key, "ui_b") == 0) g_uiCustomB = value;
+        else if (std::strcmp(key, "ui_transparency") == 0) g_uiTransparencyIndex = value;
         else if (std::strcmp(key, "focus") == 0) g_focus = value != 0;
         else if (std::strcmp(key, "gravity") == 0) g_gravityIndex = value;
         else if (std::strcmp(key, "traffic") == 0) g_trafficIndex = value;
@@ -525,6 +577,8 @@ void loadSettings() {
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
     if (g_uiSizeIndex < 0 || g_uiSizeIndex >= kUiSizeCount) g_uiSizeIndex = 1;
     if (g_uiThemeIndex < 0 || g_uiThemeIndex >= kUiThemeCount) g_uiThemeIndex = 0;
+    if (g_uiTransparencyIndex < 0 || g_uiTransparencyIndex >= kUiTransparencyCount) g_uiTransparencyIndex = 0;
+    if (g_screenEffectIndex < 0 || g_screenEffectIndex >= kEffectCount) g_screenEffectIndex = 0;
     if (g_uiCustomR < 0) g_uiCustomR = 0;
     if (g_uiCustomR > 255) g_uiCustomR = 255;
     if (g_uiCustomG < 0) g_uiCustomG = 0;
@@ -1207,6 +1261,8 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
         page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
         page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
+        page.items.push_back(MenuItem::makeChoice("Transparency", &g_uiTransparencyIndex, kUiTransparencyNames,
+                                                  kUiTransparencyCount));
         page.items.push_back(MenuItem::makeDynamicChoice("Custom R", &g_uiCustomR, byteOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Custom G", &g_uiCustomG, byteOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Custom B", &g_uiCustomB, byteOptions));
@@ -1235,6 +1291,16 @@ void recoilApply(Entity ped) {
     int n = pedAmmo(ped, ammo, 8);
     if (n <= 0) return;
     if (n > 8) n = 8;
+    if (!puapi::tuningReady()) {
+        if (!g_recoilWarned) {
+            g_recoilWarned = true;
+            appendLog("recoil: VISE weapon tuning API not available");
+        }
+        return;
+    }
+    static const char* const kAimNames[] = {"accuracy_spread", "recoil_accuracy_max", "recoil_error_time",
+                                            "recoil_recovery_rate"};
+    static const float kAimVals[] = {0.0f, 0.0f, 0.0f, 100.0f};
     bool changed = false;
     for (int i = 0; i < n; ++i) {
         const uint32_t w = ammo[i].weapon;
@@ -1247,16 +1313,23 @@ void recoilApply(Entity ped) {
             }
         }
         if (known) continue;
-        BOOL ok = weaponStatSet(w, "accuracy_spread", 0.0f);
-        if (weaponStatSet(w, "recoil_accuracy_max", 0.0f)) ok = TRUE;
-        if (weaponStatSet(w, "recoil_error_time", 0.0f)) ok = TRUE;
-        if (weaponStatSet(w, "recoil_recovery_rate", 100.0f)) ok = TRUE;
-        if (ok) {
+        int setCount = 0;
+        for (int k = 0; k < 4; ++k) {
+            uint32_t fieldId = 0, scalarType = 0;
+            if (!puapi::findTuningField(kAimNames[k], &fieldId, &scalarType)) continue;
+            if (puapi::setTuningF32(kOwnerRecoil, w, fieldId, scalarType, kAimVals[k])) ++setCount;
+        }
+        if (setCount > 0) {
             if (g_recoilCount < 16) g_recoilWeapons[g_recoilCount++] = w;
             changed = true;
+            char msg[128];
+            std::snprintf(msg, sizeof(msg), "recoil: weapon 0x%08X aim fields set (%d/4)", w, setCount);
+            appendLog(msg);
         } else if (!g_recoilWarned) {
             g_recoilWarned = true;
-            appendLog("recoil: weaponStatSet refused by this game build");
+            char msg[96];
+            std::snprintf(msg, sizeof(msg), "recoil: VISE refused aim fields for weapon 0x%08X", w);
+            appendLog(msg);
         }
     }
     if (changed) {
@@ -1267,33 +1340,108 @@ void recoilApply(Entity ped) {
 }
 
 void recoilClear() {
-    static const char* const kAimStats[] = {"accuracy_spread", "recoil_accuracy_max", "recoil_error_time", "recoil_recovery_rate"};
-    for (int j = 0; j < g_recoilCount; ++j) {
-        for (int k = 0; k < 4; ++k) weaponStatClear(g_recoilWeapons[j], kAimStats[k]);
-    }
-    if (g_recoilCount > 0) appendLog("recoil: aim stats put back");
+    const uint32_t removed = puapi::clearTuningOwner(kOwnerRecoil);
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "recoil: VISE aim fields restored (%u)", removed);
+    appendLog(msg);
     g_recoilCount = 0;
 }
 
+void clearEffectState() {
+    if (puapi::timecycleReady()) puapi::clearTimecycleOwner(kOwnerEffect);
+    for (int i = 0; i < g_effectVarCount; ++i) {
+        callNative<bool>(N_VISE_TC_CLEAR_VAR, g_effectVars[i]);
+    }
+    g_effectVarCount = 0;
+    if (g_effectNightActive) {
+        if (nativeExists(N_SET_NIGHTVISION)) callNative<void>(N_SET_NIGHTVISION, FALSE);
+        g_effectNightActive = false;
+    }
+    if (g_effectDrunkActive) {
+        Entity cur = game::playerPed();
+        if (nativeExists(N_RESET_PED_DRUNKNESS)) {
+            if (game::exists(cur)) callNative<void>(N_RESET_PED_DRUNKNESS, cur);
+            if (g_effectDrunkPed.valid() && g_effectDrunkPed != cur && game::exists(g_effectDrunkPed))
+                callNative<void>(N_RESET_PED_DRUNKNESS, g_effectDrunkPed);
+        }
+        g_effectDrunkActive = false;
+        g_effectDrunkPed = {};
+    }
+}
+
+int applyEffectVars(const EffectVarDef* defs, int count) {
+    int set = 0;
+    for (int i = 0; i < count; ++i) {
+        const bool ok = callNative<bool>(N_VISE_TC_SET_VAR, defs[i].hash, defs[i].value);
+        if (ok) {
+            if (g_effectVarCount < 16) g_effectVars[g_effectVarCount++] = defs[i].hash;
+            ++set;
+        }
+    }
+    return set;
+}
+
+bool tryEffectModifier(const char* name) {
+    if (!puapi::timecycleReady()) return false;
+    if (!puapi::hasTimecycleModifier(name)) return false;
+    return puapi::pushTimecycleModifier(kOwnerEffect, name, "pu_effect", 1.0f, 0.3f);
+}
+
 void applyEffect(bool announce) {
-    if (g_screenEffectIndex <= 0) {
-        timecycleClear();
-        g_effectApplied = false;
+    clearEffectState();
+    g_effectApplied = false;
+    const int idx = g_screenEffectIndex;
+    if (idx <= 0) {
         appendLog("effect: cleared");
         if (announce) setStatus("Screen effect: Off.");
         return;
     }
-    const char* key = kEffectKeys[g_screenEffectIndex];
-    const uint32_t h = pu::joaatHash(pu::lowerAscii(key).c_str());
-    const BOOL ok = timecycleSet(h, 1.0f);
-    g_effectApplied = ok != FALSE;
-    char msg[128];
-    std::snprintf(msg, sizeof(msg), "effect: %s (0x%08X) %s", key, h, ok ? "set" : "refused");
+    bool okAny = false;
+    char path[96] = "none";
+    if (idx == 1) {
+        if (tryEffectModifier("EquipmentNightVision")) {
+            okAny = true;
+            std::snprintf(path, sizeof(path), "modifier EquipmentNightVision");
+        } else if (nativeExists(N_SET_NIGHTVISION)) {
+            callNative<void>(N_SET_NIGHTVISION, TRUE);
+            g_effectNightActive = true;
+            const bool active = callNative<bool>(N_GET_USING_NIGHTVISION);
+            okAny = true;
+            std::snprintf(path, sizeof(path), "native SET_NIGHTVISION(using=%d)", active ? 1 : 0);
+        }
+    } else if (idx == 2) {
+        if (tryEffectModifier("drunk")) {
+            okAny = true;
+            std::snprintf(path, sizeof(path), "modifier drunk");
+        } else {
+            const int set = applyEffectVars(kDrunkVars, kDrunkVarCount);
+            if (set > 0) okAny = true;
+            std::snprintf(path, sizeof(path), "timecycle vars %d/%d", set, kDrunkVarCount);
+        }
+        Entity ped = game::playerPed();
+        if (nativeExists(N_SET_PED_DRUNKNESS) && game::exists(ped)) {
+            callNative<void>(N_SET_PED_DRUNKNESS, ped, TRUE, 1.0f);
+            g_effectDrunkActive = true;
+            g_effectDrunkPed = ped;
+        }
+    } else if (idx == 3) {
+        if (tryEffectModifier("underwater")) {
+            okAny = true;
+            std::snprintf(path, sizeof(path), "modifier underwater");
+        } else {
+            const int set = applyEffectVars(kUnderwaterVars, kUnderwaterVarCount);
+            if (set > 0) okAny = true;
+            std::snprintf(path, sizeof(path), "timecycle vars %d/%d", set, kUnderwaterVarCount);
+        }
+    }
+    g_effectApplied = okAny;
+    char msg[160];
+    std::snprintf(msg, sizeof(msg), "effect: %s via %s %s", kEffectNames[idx], path, okAny ? "ok" : "failed");
     appendLog(msg);
     if (announce) {
-        if (ok) {
+        if (okAny) {
             char buf[96];
-            std::snprintf(buf, sizeof(buf), "Screen effect: %s.", kEffectNames[g_screenEffectIndex]);
+            std::snprintf(buf, sizeof(buf), "Screen effect: %s.", kEffectNames[idx]);
             setStatus(buf);
         } else {
             setStatus("Screen effect is not available on this game build.");
@@ -1321,10 +1469,15 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_noRecoil) {
         if (on) {
             g_recoilWarned = false;
-            g_recoilNext = 0;
-            if (hasPed) recoilApply(ped);
-            appendLog("recoil: on");
-            setStatus("No Recoil on. The weapon in your hands gets less spread and recoil.");
+            if (!puapi::tuningReady()) {
+                g_noRecoil = false;
+                appendLog("recoil: on failed: VISE weapon tuning API not available");
+                setStatus("No Recoil needs VISE 1.2.1 or later.");
+            } else {
+                if (hasPed) recoilApply(ped);
+                appendLog("recoil: on");
+                setStatus("No Recoil on. The weapon in your hands gets less spread and recoil.");
+            }
         } else {
             recoilClear();
             appendLog("recoil: off");
@@ -1419,7 +1572,13 @@ void onToggleChanged(const MenuItem& it, bool on) {
             setStatus("Siren Stops Traffic off.");
         }
     } else if (it.toggle == &g_rainbowPaint) {
-        if (on) g_rainbowNext = 0;
+        if (on) {
+            g_rbNext = 0;
+            g_rbT = 0.0f;
+            g_rbFrom = 1;
+            g_rbTo = 2;
+            g_rbLastRgb = 0;
+        }
         appendLog(on ? "rainbow: on" : "rainbow: off");
         setStatus(on ? "Rainbow Paint on." : "Rainbow Paint off.");
     } else if (it.toggle == &g_siren) {
@@ -1537,6 +1696,10 @@ void onChoiceChanged(const MenuItem& it) {
     } else if (it.choice == &g_uiThemeIndex) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Theme: %s.", kUiThemeNames[g_uiThemeIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_uiTransparencyIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Menu transparency: %s.", kUiTransparencyNames[g_uiTransparencyIndex]);
         setStatus(buf);
     } else if (it.choice == &g_uiCustomR || it.choice == &g_uiCustomG || it.choice == &g_uiCustomB) {
         char buf[96];
@@ -1856,13 +2019,39 @@ void tickApply() {
     } else if (g_trafficVeh.valid()) {
         sirenTrafficRelease();
     }
-    if (g_rainbowPaint && game::exists(tuneVeh) && now >= g_rainbowNext) {
-        g_rainbowNext = now + 400;
-        g_rainbowIdx = 1 + (g_rainbowIdx % (kPaintCount - 1));
-        const uint32_t rgb = kPaintRgb[g_rainbowIdx];
-        game::paintVehicle(1, rgb);
-        game::paintVehicle(2, rgb);
-        game::paintVehicle(3, rgb);
+    if (g_rainbowPaint && game::exists(tuneVeh)) {
+        if (g_rbNext == 0) {
+            g_rbFrom = 1;
+            g_rbTo = 2;
+            g_rbT = 0.0f;
+            g_rbLastRgb = 0;
+            g_rbNext = now;
+        }
+        g_rbT += dt / 1.4f;
+        while (g_rbT >= 1.0f) {
+            g_rbT -= 1.0f;
+            g_rbFrom = g_rbTo;
+            g_rbTo = 1 + (g_rbTo % (kPaintCount - 1));
+        }
+        if (now >= g_rbNext) {
+            g_rbNext = now + 70;
+            const uint32_t c0 = kPaintRgb[g_rbFrom];
+            const uint32_t c1 = kPaintRgb[g_rbTo];
+            float t = g_rbT;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+            const float inv = 1.0f - t;
+            const uint32_t rbR = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * inv + ((c1 >> 16) & 0xFFu) * t);
+            const uint32_t rbG = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * inv + ((c1 >> 8) & 0xFFu) * t);
+            const uint32_t rbB = static_cast<uint32_t>((c0 & 0xFFu) * inv + (c1 & 0xFFu) * t);
+            const uint32_t rgb = (rbR << 16) | (rbG << 8) | rbB;
+            if (rgb != g_rbLastRgb) {
+                g_rbLastRgb = rgb;
+                game::paintVehicle(1, rgb);
+                game::paintVehicle(2, rgb);
+                game::paintVehicle(3, rgb);
+            }
+        }
     }
     if (now >= nextSlowTick) {
         nextSlowTick = now + 500;
@@ -1881,6 +2070,16 @@ void tickApply() {
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
         if (g_noRecoil) recoilApply(ped);
+        if (g_screenEffectIndex == 2) {
+            if (g_effectDrunkPed.valid() && g_effectDrunkPed != ped && game::exists(g_effectDrunkPed)) {
+                if (nativeExists(N_RESET_PED_DRUNKNESS)) callNative<void>(N_RESET_PED_DRUNKNESS, g_effectDrunkPed);
+            }
+            if (nativeExists(N_SET_PED_DRUNKNESS)) {
+                callNative<void>(N_SET_PED_DRUNKNESS, ped, TRUE, 1.0f);
+                g_effectDrunkActive = true;
+                g_effectDrunkPed = ped;
+            }
+        }
         if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
             g_effectNext = now + 2000;
             applyEffect(false);
