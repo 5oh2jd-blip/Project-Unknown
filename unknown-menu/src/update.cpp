@@ -31,6 +31,7 @@ std::wstring g_downloadUrl;
 volatile LONG g_task = 0;  // 0 idle, 1 check, 2 install
 volatile LONG g_done = 0;
 DWORD g_httpStatus = 0;  // last HTTP status from httpGet (0 = no response)
+ULONGLONG g_closeAt = 0;  // tick count when the game closes after an update, 0 = no close
 bool g_doneOk = false;
 bool g_doneUpdate = false;
 bool g_available = false;
@@ -118,7 +119,7 @@ bool jsonString(const std::string& json, const char* key, size_t from, size_t* e
     return false;
 }
 
-// GET url. Writes the body to bodyOut or saves it to savePath. Follows redirects (WinHTTP default).
+// GET url. Writes the body to bodyOut or saves it to savePath. Follows redirects.
 bool httpGet(const wchar_t* url, std::string* bodyOut, const std::wstring* savePath) {
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
@@ -295,8 +296,12 @@ bool installFiles(const std::wstring& extractDir, std::string* msg) {
         *msg = "Could not rename the old plugin file. Close the game and try again.";
         return false;
     }
-    if (!MoveFileExW(newAsi.c_str(), g_asiPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    // The temp folder is often on C: while the game is on another drive; CopyFileW works across drives.
+    if (!CopyFileW(newAsi.c_str(), g_asiPath.c_str(), FALSE)) {
         MoveFileExW(oldAsi.c_str(), g_asiPath.c_str(), MOVEFILE_REPLACE_EXISTING);
+        char dbg[200];
+        std::snprintf(dbg, sizeof(dbg), "update: CopyFile to plugin failed (error %lu)", static_cast<unsigned long>(GetLastError()));
+        logGame(dbg);
         *msg = "Could not put the new plugin file in place.";
         return false;
     }
@@ -399,8 +404,8 @@ DWORD WINAPI worker(LPVOID param) {
                 } else {
                     ok = true;
                     g_available = false;
-                    msg = found ? "Update installed! Please restart game to apply update!"
-                                : "Update reinstalled! Please restart game to apply update!";
+                    msg = "Update installed! Game will now close, relaunch to enjoy the update!";
+                    g_closeAt = GetTickCount64() + 3500;
                 }
                 DeleteFileW(zipPath.c_str());
                 deleteTree(extractDir);
@@ -439,10 +444,18 @@ bool busy() { return g_task != 0; }
 bool available() { return g_available; }
 
 const char* tick() {
-    if (InterlockedCompareExchange(&g_done, 1, 1) != 1) return nullptr;
-    InterlockedExchange(&g_done, 0);
-    InterlockedExchange(&g_task, 0);
-    return g_doneMsg;
+    const char* out = nullptr;
+    if (InterlockedCompareExchange(&g_done, 1, 1) == 1) {
+        InterlockedExchange(&g_done, 0);
+        InterlockedExchange(&g_task, 0);
+        out = g_doneMsg;
+    }
+    if (g_closeAt != 0 && GetTickCount64() >= g_closeAt) {
+        g_closeAt = 0;
+        logGame("update: closing game to apply update");
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    return out;
 }
 
 }  // namespace update

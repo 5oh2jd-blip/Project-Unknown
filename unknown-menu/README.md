@@ -201,3 +201,7 @@ helper scripts for this game build.
 - Remove from BuckMe now lowers all bank stacks (first stack first) and keeps $1 in each used stack, so it removes the chosen amount even when the bank has two stacks. It stops at the lowest reachable balance (small game extra plus $1 per stack).
 - Menu panel and background are slightly more transparent.
 - Move Up, Move Down, Move Left, Move Right, Reset Position, Menu Size and Theme are under SYSTEM > MAIN. SYSTEM > UPDATE has only Check for Updates and Download & Install Update.
+
+## Version 0.9.19 (updater copy fix, auto close)
+- Fixed the updater install: the unpacked plugin is copied with CopyFileW, which works across drives (temp is on C:, the game is on E:). Moving it failed across drives and left the old plugin in place.
+- After an update it says "Update installed! Game will now close, relaunch to enjoy the update!" and closes the game after about 3.5 seconds so the new plugin loads on the next launch.
