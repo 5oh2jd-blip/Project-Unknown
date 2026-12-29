@@ -107,10 +107,8 @@ ULONGLONG g_firstPersonNext = 0;
 ULONGLONG g_effectNext = 0;
 ULONGLONG g_effectCheckAt = 0;
 int g_effectCheckIndex = 0;
-ULONGLONG g_rbNext = 0;
 float g_rbT = 0.0f;
-int g_rbFrom = 1;
-int g_rbTo = 2;
+int g_rbFrom = 0;
 uint32_t g_rbLastRgb = 0;
 uint32_t g_rbLastPart[3] = {};
 Entity g_rbVeh{};
@@ -124,6 +122,12 @@ bool g_sprintCapHeld = false;
 bool g_noRestrictedAreas = false;
 bool g_bulletproofTyres = false;
 bool g_blackout = false;
+bool g_bulletproof = false;
+bool g_fireproof = false;
+bool g_explosionproof = false;
+bool g_meleeproof = false;
+bool g_lockDoors = false;
+bool g_autoFlip = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -233,6 +237,7 @@ const char* const kPaintNames[] = {"Stock", "Red", "Blue", "Green", "Yellow", "W
 const uint32_t kPaintRgb[] = {0, 0xFF2020, 0x2050FF, 0x20C040, 0xFFD020, 0xF2F2F2,
                               0x101010, 0xFF8000, 0x9020D0, 0xFF50A0, 0x20D0D0, 0xE0B030};
 constexpr int kPaintCount = 12;
+#include "rainbow_data.inc"
 
 const char* const kVJumpNames[] = {"1 m", "2 m", "3 m", "5 m", "8 m", "10 m"};
 const float kVJumpVals[] = {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 10.0f};
@@ -424,6 +429,12 @@ void saveSettings() {
                  "no_restricted_areas=%d\n"
                  "bulletproof_tyres=%d\n"
                  "blackout=%d\n"
+                 "bulletproof=%d\n"
+                 "fireproof=%d\n"
+                 "explosionproof=%d\n"
+                 "meleeproof=%d\n"
+                 "lock_doors=%d\n"
+                 "auto_flip=%d\n"
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
@@ -449,6 +460,8 @@ void saveSettings() {
                  g_noRecoil ? 1 : 0, g_firstPerson ? 1 : 0, g_sirenTraffic ? 1 : 0, g_rainbowPaint ? 1 : 0,
                  g_screenEffectIndex, g_neverDrown ? 1 : 0, g_noCriticalHits ? 1 : 0, g_sprintIndoors ? 1 : 0,
                  g_noRestrictedAreas ? 1 : 0, g_bulletproofTyres ? 1 : 0, g_blackout ? 1 : 0,
+                 g_bulletproof ? 1 : 0, g_fireproof ? 1 : 0, g_explosionproof ? 1 : 0, g_meleeproof ? 1 : 0,
+                 g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
     std::fclose(f);
@@ -547,6 +560,12 @@ void loadSettings() {
         else if (std::strcmp(key, "no_restricted_areas") == 0) g_noRestrictedAreas = value != 0;
         else if (std::strcmp(key, "bulletproof_tyres") == 0) g_bulletproofTyres = value != 0;
         else if (std::strcmp(key, "blackout") == 0) g_blackout = value != 0;
+        else if (std::strcmp(key, "bulletproof") == 0) g_bulletproof = value != 0;
+        else if (std::strcmp(key, "fireproof") == 0) g_fireproof = value != 0;
+        else if (std::strcmp(key, "explosionproof") == 0) g_explosionproof = value != 0;
+        else if (std::strcmp(key, "meleeproof") == 0) g_meleeproof = value != 0;
+        else if (std::strcmp(key, "lock_doors") == 0) g_lockDoors = value != 0;
+        else if (std::strcmp(key, "auto_flip") == 0) g_autoFlip = value != 0;
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
@@ -602,6 +621,14 @@ void actRepair() { setStatus(game::repairVehicle() ? "Vehicle repaired." : "You 
 void actBoost() { setStatus(game::boostVehicle() ? "Vehicle boosted." : "You are not in a vehicle."); }
 
 void actFlip() { setStatus(game::flipVehicle() ? "Vehicle flipped upright." : "You are not in a vehicle."); }
+
+void actEngineOn() { setStatus(game::vehicleEngineOn() ? "Engine started." : "You are not in a vehicle."); }
+
+void actEngineOff() { setStatus(game::vehicleEngineOff() ? "Engine stopped." : "You are not in a vehicle."); }
+
+void actOpenDoors() { setStatus(game::openAllVehicleDoors() ? "All doors opened." : "You are not in a vehicle."); }
+
+void actCloseDoors() { setStatus(game::closeAllVehicleDoors() ? "All doors closed." : "You are not in a vehicle."); }
 
 void actFixTyres() { setStatus(game::fixTyres() ? "Tyres fixed." : "You are not in a vehicle."); }
 
@@ -1087,14 +1114,20 @@ void actResetToggles() {
     g_guardedVeh = {};
     g_neverDrown = g_noCriticalHits = g_sprintIndoors = g_sprintCapHeld = false;
     g_noRestrictedAreas = g_bulletproofTyres = g_blackout = false;
+    g_bulletproof = g_fireproof = g_explosionproof = g_meleeproof = false;
+    g_lockDoors = g_autoFlip = false;
     if (game::exists(ped)) {
         game::setPedConfigFlag(ped, 211, true);
         game::setPedConfigFlag(ped, 209, false);
         game::clearPedMaxMoveBlendRatio(ped);
+        game::setEntityProofs(ped, 0);
     }
     if (game::exists(veh)) game::setVehicleTyresCanBurst(veh, true);
     game::disableFarArtificialLights(false);
     g_rbVeh = {};
+    g_rbLastRgb = 0;
+    g_rbFrom = 0;
+    g_rbT = 0.0f;
     for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
     saveSettings();
     setStatus("All toggles reset.");
@@ -1114,6 +1147,10 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
         page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
         page.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
+        page.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
+        page.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
+        page.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
+        page.items.push_back(MenuItem::makeToggle("Meleeproof", &g_meleeproof));
         page.items.push_back(MenuItem::makeToggle("No Ragdoll", &g_noRagdoll));
         page.items.push_back(MenuItem::makeToggle("No Vehicle Ejection", &g_noEject));
         page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
@@ -1180,6 +1217,17 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
         page.items.push_back(MenuItem::makeAction("Delete Vehicle", actDeleteVehicle));
         page.items.push_back(MenuItem::makeAction("Remove Tracker", actRemoveTracker));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "CONTROLS";
+        page.items.push_back(MenuItem::makeToggle("Auto Flip Upright", &g_autoFlip));
+        page.items.push_back(MenuItem::makeToggle("Lock Doors", &g_lockDoors));
+        page.items.push_back(MenuItem::makeAction("Start Engine", actEngineOn));
+        page.items.push_back(MenuItem::makeAction("Stop Engine", actEngineOff));
+        page.items.push_back(MenuItem::makeAction("Open All Doors", actOpenDoors));
+        page.items.push_back(MenuItem::makeAction("Close All Doors", actCloseDoors));
         vehicle.pages.push_back(page);
     }
     {
@@ -1553,10 +1601,8 @@ void onToggleChanged(const MenuItem& it, bool on) {
         }
     } else if (it.toggle == &g_rainbowPaint) {
         if (on) {
-            g_rbNext = 0;
             g_rbT = 0.0f;
-            g_rbFrom = 1;
-            g_rbTo = 2;
+            g_rbFrom = 0;
             g_rbLastRgb = 0;
             g_rbVeh = {};
             for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
@@ -1569,6 +1615,18 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_noCriticalHits) {
         if (hasPed) game::setPedConfigFlag(ped, 209, on);
         setStatus(on ? "No Critical Hits on." : "No Critical Hits off.");
+    } else if (it.toggle == &g_bulletproof) {
+        setStatus(on ? "Bulletproof on." : "Bulletproof off.");
+    } else if (it.toggle == &g_fireproof) {
+        setStatus(on ? "Fireproof on." : "Fireproof off.");
+    } else if (it.toggle == &g_explosionproof) {
+        setStatus(on ? "Explosionproof on." : "Explosionproof off.");
+    } else if (it.toggle == &g_meleeproof) {
+        setStatus(on ? "Meleeproof on." : "Meleeproof off.");
+    } else if (it.toggle == &g_lockDoors) {
+        setStatus(on ? "Doors locked." : "Doors unlocked.");
+    } else if (it.toggle == &g_autoFlip) {
+        setStatus(on ? "Auto Flip Upright on." : "Auto Flip Upright off.");
     } else if (it.toggle == &g_sprintIndoors) {
         if (!on && g_sprintCapHeld) {
             if (hasPed) game::clearPedMaxMoveBlendRatio(ped);
@@ -1973,6 +2031,25 @@ void tickApply() {
     if (g_noRagdoll) game::setNoRagdoll(ped, true);
     if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
     if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
+    {
+        const uint32_t proofMask = (g_bulletproof ? 0x01u : 0u) | (g_fireproof ? 0x02u : 0u) |
+                                   (g_explosionproof ? 0x04u : 0u) | (g_meleeproof ? 0x10u : 0u);
+        static Entity s_proofPed{};
+        static uint32_t s_proofMask = 0;
+        if (proofMask != 0) {
+            if (s_proofPed.valid() && s_proofPed != ped && game::exists(s_proofPed))
+                game::setEntityProofs(s_proofPed, 0);
+            if (proofMask != s_proofMask || s_proofPed != ped) {
+                game::setEntityProofs(ped, proofMask);
+                s_proofPed = ped;
+                s_proofMask = proofMask;
+            }
+        } else if (s_proofMask != 0) {
+            if (game::exists(s_proofPed)) game::setEntityProofs(s_proofPed, 0);
+            s_proofPed = {};
+            s_proofMask = 0;
+        }
+    }
     if (g_stamina) game::restoreStamina(ped);
     if (g_invisible) game::setEntityVisible(ped, false);
     if (g_policeIgnore) game::setPoliceIgnore(ped, true);
@@ -2005,6 +2082,21 @@ void tickApply() {
         }
     }
     if (g_bulletproofTyres && game::exists(tuneVeh)) game::setVehicleTyresCanBurst(tuneVeh, false);
+    if (g_blackout) game::disableFarArtificialLights(true);  // hold it every frame; the game fades it back
+    game::autoFlipTick(tuneVeh, g_autoFlip);
+    {
+        static Entity s_lockVeh{};
+        if (g_lockDoors) {
+            if (game::exists(tuneVeh) && tuneVeh != s_lockVeh) {
+                if (game::exists(s_lockVeh)) game::setVehicleDoorsLocked(s_lockVeh, 1);
+                game::setVehicleDoorsLocked(tuneVeh, 2);
+                s_lockVeh = tuneVeh;
+            }
+        } else if (s_lockVeh.valid()) {
+            if (game::exists(s_lockVeh)) game::setVehicleDoorsLocked(s_lockVeh, 1);
+            s_lockVeh = {};
+        }
+    }
     if (g_trafficIndex != 4 || g_pedsIndex != 4) {
         game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
                            g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
@@ -2036,35 +2128,23 @@ void tickApply() {
         sirenTrafficRelease();
     }
     if (g_rainbowPaint && game::exists(tuneVeh)) {
-        if (g_rbNext == 0 || g_rbVeh != tuneVeh) {
-            g_rbFrom = 1;
-            g_rbTo = 2;
+        if (g_rbVeh != tuneVeh) {
+            g_rbVeh = tuneVeh;
+            g_rbFrom = 0;
             g_rbT = 0.0f;
             g_rbLastRgb = 0;
             for (int i = 0; i < 3; ++i) g_rbLastPart[i] = 0;
-            g_rbVeh = tuneVeh;
-            g_rbNext = now;
         }
-        g_rbT += dt / 4.5f;
-        while (g_rbT >= 1.0f) {
-            g_rbT -= 1.0f;
-            g_rbFrom = g_rbTo;
-            g_rbTo = 1 + (g_rbTo % (kPaintCount - 1));
+        // Step through the game's own palette in small colour steps (see rainbow_data.inc).
+        constexpr float kRainbowStepSeconds = 0.32f;
+        g_rbT += dt;
+        while (g_rbT >= kRainbowStepSeconds) {
+            g_rbT -= kRainbowStepSeconds;
+            g_rbFrom = (g_rbFrom + 1) % kRainbowColorCount;
         }
-        const uint32_t c0 = kPaintRgb[g_rbFrom];
-        const uint32_t c1 = kPaintRgb[g_rbTo];
-        float t = g_rbT;
-        if (t < 0.0f) t = 0.0f;
-        if (t > 1.0f) t = 1.0f;
-        t = t * t * (3.0f - 2.0f * t);  // ease in and out so color speed changes softly
-        const float inv = 1.0f - t;
-        const uint32_t rbR = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * inv + ((c1 >> 16) & 0xFFu) * t);
-        const uint32_t rbG = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * inv + ((c1 >> 8) & 0xFFu) * t);
-        const uint32_t rbB = static_cast<uint32_t>((c0 & 0xFFu) * inv + (c1 & 0xFFu) * t);
-        const uint32_t rgb = (rbR << 16) | (rbG << 8) | rbB;
+        const uint32_t rgb = kRainbowColors[g_rbFrom];
         if (rgb != g_rbLastRgb) {
             g_rbLastRgb = rgb;
-            // Put a paint part on only when the nearest game colour changes.
             for (int slot = 1; slot <= 3; ++slot) game::paintVehicleIfChanged(slot, rgb, &g_rbLastPart[slot - 1]);
         }
     }
@@ -2086,7 +2166,6 @@ void tickApply() {
         if (g_focus) game::refillFocus();
         if (g_noRecoil) recoilApply(ped);
         if (g_noRestrictedAreas) game::clearAmbientBlockingSpheres();
-        if (g_blackout) game::disableFarArtificialLights(true);
         if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
             g_effectNext = now + 2000;
             applyEffect(false);

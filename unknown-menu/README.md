@@ -253,3 +253,11 @@ helper scripts for this game build.
 - World: Blackout (No City Lights) (WORLD) turns off distant city lights.
 - Teleport: Teleport to 4000 m (TELEPORT) sends you high above your current X and Y position.
 - All new toggles are saved in `settings.ini`.
+
+## Version 0.9.26 (blackout fix, smoother rainbow, player and vehicle batch)
+- World: Blackout now also disables distant vehicle lights and holds both light calls on every frame, so city lights stay off better while driving around.
+- Rainbow Paint now steps through 128 of the game's own paint colors in an order where each next color is close to the last. Each color change is small and happens every 0.32 seconds, so the paint looks much smoother. The game has no custom RGB paint, so the palette colors are still discrete.
+- Player: Bulletproof, Fireproof, Explosionproof and Meleeproof (PLAYER > MAIN) give protection from bullets, fire, explosions and melee attacks.
+- Vehicle: new VEHICLE > CONTROLS page with Auto Flip Upright toggle, Lock Doors toggle, Start Engine, Stop Engine, Open All Doors and Close All Doors.
+- Screen Effect options are unchanged in this version.
+- All new toggles are saved in `settings.ini`.

@@ -62,6 +62,13 @@ constexpr uint64_t N_IS_VEHICLE_TYRE_BURST = 0x0522993D57192214ULL;
 constexpr uint64_t N_SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED = 0x17EEABE3B407ECE5ULL;
 constexpr uint64_t N_SET_VEHICLE_CAN_BREAK = 0x4B9B99EE3A1262A6ULL;
 constexpr uint64_t N_SET_VEHICLE_TYRES_CAN_BURST = 0xCAEF901A142F5B16ULL;
+constexpr uint64_t N_SET_VEHICLE_ENGINE_ON = 0x3465D18749B305EBULL;
+constexpr uint64_t N_SET_VEHICLE_DOORS_LOCKED = 0xF8A2AA2669087595ULL;
+constexpr uint64_t N_SET_VEHICLE_DOOR_OPEN = 0x5B98DBEDAAF31C6DULL;
+constexpr uint64_t N_SET_VEHICLE_DOORS_SHUT = 0xA4EE0DA55B00329BULL;
+constexpr uint64_t N_SET_VEHICLE_ON_GROUND_PROPERLY = 0xFE1F80AD8D9CCCDAULL;
+constexpr uint64_t N_IS_VEHICLE_ON_ALL_WHEELS = 0xD69AB11FF2A2EE6AULL;
+constexpr uint64_t N_SET_ENTITY_PROOFS = 0x9076F4470511F663ULL;
 constexpr uint64_t N_SET_PED_INTO_VEHICLE = 0x61E3F9C208A4F29DULL;
 
 // World
@@ -104,6 +111,7 @@ constexpr uint64_t N_SET_VEHICLE_SIREN = 0xBF8DB1700AE93DC1ULL;
 constexpr uint64_t N_SET_PED_CONFIG_FLAG = 0x40BE3B9CE6EC01B3ULL;
 constexpr uint64_t N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES = 0xC450180DA3DD9F1FULL;
 constexpr uint64_t N_DISABLE_FAR_ARTIFICIAL_LIGHTS = 0x953D811632D7B1D0ULL;
+constexpr uint64_t N_DISABLE_VEHICLE_DISTANT_LIGHTS = 0x2E0E737BE23808C2ULL;
 constexpr uint64_t N_GET_INTERIOR_FROM_ENTITY = 0xA89B909E4BE89767ULL;
 constexpr uint64_t N_IS_VALID_INTERIOR = 0xA6086093FE83E4CEULL;
 constexpr uint64_t N_SET_PED_MAX_MOVE_BLEND_RATIO = 0xBD882D146BFE0D2DULL;
@@ -369,14 +377,71 @@ void setPedConfigFlag(Entity ped, int flag, bool on) {
     callNative<void>(N_SET_PED_CONFIG_FLAG, ped, flag, on);
 }
 
+void setEntityProofs(Entity e, uint32_t mask) {
+    if (!exists(e)) return;
+    callNative<void>(N_SET_ENTITY_PROOFS, e, mask, false);
+}
+
+bool vehicleEngineOn() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_ENGINE_ON, veh, true, true, false);
+    return true;
+}
+
+bool vehicleEngineOff() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_ENGINE_ON, veh, false, true, false);
+    return true;
+}
+
+bool openAllVehicleDoors() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    for (int door = 0; door < 6; ++door)
+        callNative<void>(N_SET_VEHICLE_DOOR_OPEN, veh, door, false, true);
+    return true;
+}
+
+bool closeAllVehicleDoors() {
+    Entity veh = playerVehicle();
+    if (!exists(veh)) return false;
+    callNative<void>(N_SET_VEHICLE_DOORS_SHUT, veh, true);
+    return true;
+}
+
+void setVehicleDoorsLocked(Entity veh, int mode) {
+    if (!exists(veh)) return;
+    callNative<void>(N_SET_VEHICLE_DOORS_LOCKED, veh, mode);
+}
+
+// Keeps the current vehicle upright: when it is on its side or roof and slow,
+// put it back on its wheels. Runs on a 350 ms timer so it does not fight physics.
+void autoFlipTick(Entity veh, bool on) {
+    static ULONGLONG next = 0;
+    if (!on) {
+        next = 0;
+        return;
+    }
+    if (!exists(veh)) return;
+    const ULONGLONG now = GetTickCount64();
+    if (now < next) return;
+    next = now + 350;
+    const bool onWheels = callNative<bool>(N_IS_VEHICLE_ON_ALL_WHEELS, veh);
+    const float speed = callNative<float>(N_GET_ENTITY_SPEED, veh);
+    if (!onWheels && speed < 3.0f)
+        callNative<bool>(N_SET_VEHICLE_ON_GROUND_PROPERLY, veh, false, 0, false);
+}
+
 void clearAmbientBlockingSpheres() {
     if (nativeExists(N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES))
         callNative<void>(N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES);
 }
 
 void disableFarArtificialLights(bool on) {
-    if (!nativeExists(N_DISABLE_FAR_ARTIFICIAL_LIGHTS)) return;
-    callNative<void>(N_DISABLE_FAR_ARTIFICIAL_LIGHTS, on);
+    if (nativeExists(N_DISABLE_FAR_ARTIFICIAL_LIGHTS)) callNative<void>(N_DISABLE_FAR_ARTIFICIAL_LIGHTS, on);
+    if (nativeExists(N_DISABLE_VEHICLE_DISTANT_LIGHTS)) callNative<void>(N_DISABLE_VEHICLE_DISTANT_LIGHTS, on);
 }
 
 bool inInterior(Entity ped) {
