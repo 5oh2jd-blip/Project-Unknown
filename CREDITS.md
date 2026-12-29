@@ -1,6 +1,6 @@
 # Credits
 
-Project Unknown - by whos_jono (https://github.com/whosjono)
+Project Unknown - by whosjono (https://github.com/whosjono)
 
 The same credits as the in-game CREDITS page:
 

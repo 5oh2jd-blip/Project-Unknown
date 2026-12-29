@@ -183,3 +183,10 @@ helper scripts for this game build.
 
 ## Version 0.9.15 (GitHub name whosjono)
 - GitHub links and the updater now point to whosjono/Project-Unknown (the account was renamed from 5oh2jd-blip).
+
+## Version 0.9.16 (menu layout and update gating)
+- Remove from BuckMe lowers only the BuckMe checking stack and keeps $1 in it. It no longer fails when the amount is larger than the stack (for example $9,999 from $10,000). Savings stacks are left alone.
+- The separate MENU category is gone. Move Up, Move Down, Move Left, Move Right, Reset Position, Menu Size and Theme are now at the end of SYSTEM > UPDATE, under the update options.
+- SYSTEM > MAIN now has only Reset All Toggles.
+- Download & Install Update is greyed out and cannot be used until Check for Updates shows an update. It also greys out while a check or install runs.
+- Menu logo now says "by whosjono".

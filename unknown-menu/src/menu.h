@@ -9,6 +9,7 @@ struct MenuItem {
     const char* name = "";
     bool* toggle = nullptr;
     void (*action)() = nullptr;
+    bool (*enabledFn)() = nullptr;  // null = always enabled
     int* choice = nullptr;
     const char* const* options = nullptr;
     int optionCount = 0;
@@ -38,11 +39,18 @@ struct MenuItem {
         it.toggle = value;
         return it;
     }
+    bool enabled() const { return !enabledFn || enabledFn(); }
+
     static MenuItem makeAction(const char* label, void (*fn)()) {
         MenuItem it;
         it.kind = Kind::Action;
         it.name = label;
         it.action = fn;
+        return it;
+    }
+    static MenuItem makeActionWhen(const char* label, void (*fn)(), bool (*enabledFn)()) {
+        MenuItem it = makeAction(label, fn);
+        it.enabledFn = enabledFn;
         return it;
     }
     static MenuItem makeChoice(const char* label, int* index, const char* const* names, int count) {

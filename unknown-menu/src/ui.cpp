@@ -380,7 +380,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
 
     // Logo inside the opening: Craze font, theme color, credit line under it.
     logoFit("PROJECT UNKNOWN", gx + gw * 0.5f, gy + 0.0045f * S, 0.0195f * S, gw - 0.014f * S, accent, 1);
-    logoFit("by whos_jono", gx + gw * 0.5f, gy + 0.0235f * S, 0.0100f * S, gw - 0.024f * S, accent, 1);
+    logoFit("by whosjono", gx + gw * 0.5f, gy + 0.0235f * S, 0.0100f * S, gw - 0.024f * S, accent, 1);
 
     const MenuCategory& cat = cats[st.cat];
     const bool hasPages = !cat.pages.empty();
@@ -509,7 +509,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                                                  "https://www.1001fonts.com/valty-demo-font.html"};
             const int urlCount = static_cast<int>(sizeof(kUrls) / sizeof(kUrls[0]));
             logoText("PROJECT UNKNOWN", rxc, listTop + 0.002f * S, 0.0135f * S, C_TEXT, 0);
-            logoText("by whos_jono", rxc, listTop + 0.016f * S, 0.0112f * S, accent, 0);
+            logoText("by whosjono", rxc, listTop + 0.016f * S, 0.0112f * S, accent, 0);
             int& sel = st.item[st.cat];
             const int count = static_cast<int>(cat.items.size());
             if (sel < 0) sel = 0;
@@ -601,8 +601,9 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                     if (y + itemRowBox < listTop - 0.008f * S) continue;
                     const MenuItem& it = (*items)[idx];
                     const bool selected = (idx == sel);
+                    const bool enabled = it.enabled();
                     const float ty = y + (itemRowBox - 0.0118f * S) * 0.5f - 0.0004f * S;
-                    text(it.name, rxc + 0.008f * S, ty, 0.0118f * S, selected ? C_TEXT : C_ITEM, 0);
+                    text(it.name, rxc + 0.008f * S, ty, 0.0118f * S, !enabled ? C_MUTED : (selected ? C_TEXT : C_ITEM), 0);
 
                     if (it.kind == MenuItem::Kind::Toggle) {
                         const bool on = it.toggle && *it.toggle;
@@ -621,7 +622,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                         const float size = fitSize(buf, 0.0103f * S, avail);
                         text(buf, rxc + rw - 0.007f * S, ty + 0.0007f * S, size, selected ? C_TEXT : C_DIM, 2);
                     } else {
-                        text(">", rxc + rw - 0.007f * S, ty + 0.0007f * S, 0.0103f * S, selected ? accent : C_MUTED, 2);
+                        text(">", rxc + rw - 0.007f * S, ty + 0.0007f * S, 0.0103f * S,
+                             !enabled ? C_MUTED : (selected ? accent : C_MUTED), 2);
                     }
                 }
                 clipEnd();

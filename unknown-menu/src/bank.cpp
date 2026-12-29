@@ -333,16 +333,12 @@ int directSetBank(int64_t target, int64_t* afterOut) {
         nq[0] = q[0] + delta;
         if (nq[0] < 1) return 8;
     } else {
+        // BuckMe checking is the first bank stack. Lower only it and keep $1 in it; leave savings stacks alone.
         int64_t cut = -delta;
-        for (int k = int(scan.count) - 1; k >= 0 && cut > 0; --k) {
-            const int64_t keep = nq[k] - 1;
-            const int64_t take = keep < cut ? keep : cut;
-            if (take > 0) {
-                nq[k] -= take;
-                cut -= take;
-            }
-        }
-        if (cut > 0) return 8;
+        const int64_t room = nq[0] - 1;
+        if (cut > room) cut = room;
+        if (cut <= 0) return 8;
+        nq[0] -= cut;
     }
     for (uint32_t k = 0; k < scan.count; ++k) {
         if (nq[k] == q[k]) continue;
@@ -354,9 +350,10 @@ int directSetBank(int64_t target, int64_t* afterOut) {
     int64_t after = 0;
     if (!guardedBalance(&after)) after = balanceNow();
     if (afterOut) *afterOut = after;
-    char dbg[200];
-    std::snprintf(dbg, sizeof(dbg), "bank: set %.0f -> %.0f, stacks=%u, game now %.0f", static_cast<double>(now),
-                  static_cast<double>(target), scan.count, static_cast<double>(after));
+    char dbg[240];
+    std::snprintf(dbg, sizeof(dbg), "bank: set %.0f -> %.0f, stack0 %.0f -> %.0f, stacks=%u, game now %.0f", static_cast<double>(now),
+                  static_cast<double>(target), static_cast<double>(q[0]), static_cast<double>(nq[0]), scan.count,
+                  static_cast<double>(after));
     logGame(dbg);
     return 0;
 }
@@ -474,19 +471,20 @@ Result withdraw(int64_t amount) {
     std::snprintf(dbg, sizeof(dbg), "bank: withdraw %.0f: %.0f -> target %.0f, code %d, after %.0f", static_cast<double>(take),
                   static_cast<double>(r.before), static_cast<double>(target), code, static_cast<double>(after));
     logGame(dbg);
-    if (code == 0) {
+    if (code == 0 && after < r.before) {
         r.ok = true;
         r.after = after;
         r.msg = "Removed from BuckMe.";
         return r;
     }
     switch (code) {
+        case 0: r.msg = "BuckMe balance did not change."; break;
         case 1: r.msg = "Bank edit is off (game build does not match)."; break;
         case 2: r.msg = "No player character right now."; break;
         case 3: r.msg = "Inventory not ready yet. Try again."; break;
         case 4: r.msg = "No BuckMe account in this save yet."; break;
         case 5: r.msg = "Bank edit stopped after a game error."; break;
-        case 8: r.msg = "Could not remove that much from BuckMe."; break;
+        case 8: r.msg = "BuckMe checking has only $1 left."; break;
         default: r.msg = "Could not remove from BuckMe."; break;
     }
     return r;

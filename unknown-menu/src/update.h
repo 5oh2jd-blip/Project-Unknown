@@ -10,6 +10,8 @@ bool checkAsync();
 // Starts download and install of the latest release in the background. Returns false when busy.
 bool installAsync();
 bool busy();
+// True after Check for Updates found a newer release, until an install finishes or a check says no.
+bool available();
 // Call each menu frame: returns a finished task's message for the status line, or null.
 const char* tick();
 }  // namespace update

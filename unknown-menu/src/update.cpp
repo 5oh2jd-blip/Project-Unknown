@@ -32,6 +32,7 @@ volatile LONG g_task = 0;  // 0 idle, 1 check, 2 install
 volatile LONG g_done = 0;
 bool g_doneOk = false;
 bool g_doneUpdate = false;
+bool g_available = false;
 char g_doneMsg[240] = {};
 
 struct Version {
@@ -352,6 +353,7 @@ DWORD WINAPI worker(LPVOID param) {
         } else {
             found = compareVersion(remote, local) > 0;
             if (kind == 1) {
+                g_available = found;
                 ok = true;
                 msg = found ? "Update found! Download now!" : "No update needed.";
                 char dbg[200];
@@ -360,6 +362,7 @@ DWORD WINAPI worker(LPVOID param) {
                 logGame(dbg);
             } else if (compareVersion(remote, local) < 0) {
                 ok = true;
+                g_available = false;
                 msg = "Installed version is newer than the GitHub release.";
             } else {
                 // Download even when the version is the same: this reinstalls or repairs the latest release.
@@ -378,6 +381,7 @@ DWORD WINAPI worker(LPVOID param) {
                     // msg already set
                 } else {
                     ok = true;
+                    g_available = false;
                     msg = (found ? "Update installed! Restart the game to use version "
                                  : "Latest version reinstalled! Restart the game to use version ") +
                           narrow(g_latestVersion) + ".";
@@ -416,6 +420,7 @@ void init(const std::wstring& asiPath, const std::wstring& dataDir) {
 bool checkAsync() { return startTask(1); }
 bool installAsync() { return startTask(2); }
 bool busy() { return g_task != 0; }
+bool available() { return g_available; }
 
 const char* tick() {
     if (InterlockedCompareExchange(&g_done, 1, 1) != 1) return nullptr;

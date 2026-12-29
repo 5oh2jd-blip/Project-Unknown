@@ -45,6 +45,7 @@ bool g_lockWanted = false;
 bool g_healthRegen = false;
 bool g_noEject = false;
 bool g_freezePlayer = false;
+bool g_updateFound = false;  // set by Check for Updates; gates Download & Install Update
 bool g_everyoneIgnore = false;
 bool g_noclip = false;
 bool g_superJump = false;
@@ -563,7 +564,13 @@ void actCheckUpdate() {
     setStatus("Checking GitHub for updates...");
 }
 
+bool updateInstallReady() { return g_updateFound && !update::busy(); }
+
 void actInstallUpdate() {
+    if (!g_updateFound) {
+        setStatus("Check for updates first.");
+        return;
+    }
     if (update::busy() || !update::installAsync()) {
         setStatus("An update task is already running.");
         return;
@@ -1101,7 +1108,6 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "MAIN";
-        page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
         page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
         system.pages.push_back(page);
     }
@@ -1109,21 +1115,17 @@ void buildMenu() {
         MenuPage page;
         page.name = "UPDATE";
         page.items.push_back(MenuItem::makeAction("Check for Updates", actCheckUpdate));
-        page.items.push_back(MenuItem::makeAction("Download & Install Update", actInstallUpdate));
+        page.items.push_back(MenuItem::makeActionWhen("Download & Install Update", actInstallUpdate, updateInstallReady));
+        page.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
+        page.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
+        page.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
+        page.items.push_back(MenuItem::makeAction("Move Right", actUiRight));
+        page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
+        page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
+        page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
         system.pages.push_back(page);
     }
     g_menu.push_back(system);
-
-    MenuCategory menuSettings;
-    menuSettings.name = "MENU";
-    menuSettings.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
-    menuSettings.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
-    menuSettings.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
-    menuSettings.items.push_back(MenuItem::makeAction("Move Right", actUiRight));
-    menuSettings.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
-    menuSettings.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
-    menuSettings.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
-    g_menu.push_back(menuSettings);
 
     MenuCategory credits;
     credits.name = "CREDITS";
@@ -1400,6 +1402,10 @@ void pollPad() {
 }
 
 void useItem(MenuItem& it, int adjust) {
+    if (!it.enabled()) {
+        if (adjust == 0 && it.action == actInstallUpdate) setStatus("Check for updates first.");
+        return;
+    }
     if (it.kind == MenuItem::Kind::Toggle) {
         if (adjust != 0 || !it.toggle) return;
         *it.toggle = !*it.toggle;
@@ -1711,7 +1717,10 @@ void scriptMain() {
         pollPad();
         processKeys();
         tickApply();
-        if (const char* updateMsg = update::tick()) setStatus(updateMsg);
+        if (const char* updateMsg = update::tick()) {
+            g_updateFound = update::available();
+            setStatus(updateMsg);
+        }
         // Keep the game from reading keyboard, pad navigation and mouse while open.
         inblock::tick(g_state.open);
         gi::tick(g_state.open);
