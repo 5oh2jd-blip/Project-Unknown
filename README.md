@@ -9,9 +9,11 @@ A VISE mod menu for GTA VI 1.0.2.1 (larp-more-better 0.9.x).
 
 See `unknown-menu/README.md` for the build steps, install steps and the version list.
 
-Current version: 0.9.36
+Current version: 0.9.37
 
 GitHub: https://github.com/whosjono/Project-Unknown
+
+If Real Car Logos (robin00795) is installed in the game `mods` folder, the vehicle spawner shows its real vehicle names.
 
 ## Credits
 
@@ -21,6 +23,7 @@ Project Unknown - by whosjono (https://github.com/whosjono)
 - **ViceHook** (0x000NULL) - https://github.com/0x000NULL/vicehook
 - **Larp More Better** - https://github.com/larp-more-better/larp-more-better
 - **Kerosene** (ACDevkit) - https://github.com/ACDevkit/Kerosene
+- **Real Car Logos** (robin00795) - https://github.com/robin00795/gta6-real-car-logos
 - **Pian45 Studio (Craze font)** - https://www.1001fonts.com/craze-font.html
 - **Pandeka Foundry (Valty font)** - https://www.1001fonts.com/valty-demo-font.html
 

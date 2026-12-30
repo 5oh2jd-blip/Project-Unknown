@@ -15,7 +15,19 @@ and uses its own code and layout.
 - ViceHook (0x000NULL) - https://github.com/0x000NULL/vicehook
 - Larp More Better - https://github.com/larp-more-better/larp-more-better
 - Kerosene (ACDevkit) - https://github.com/ACDevkit/Kerosene
+- Real Car Logos (robin00795) - https://github.com/robin00795/gta6-real-car-logos
 - Third-party notices bundled with ViceHook: `sdk/vicehook/NOTICE.md`
+
+
+
+## Real Car Logos compatibility
+Project Unknown checks for the Real Car Logos mod by robin00795 in the game
+`mods` folder (`mods\carswap.dll` and `mods\carswap
+oms_*.carpatch`). If it
+is installed, the Vehicle > SPAWN Car list and spawn status use the real
+vehicle names from that mod. If it is not installed, the normal game names
+stay in place. The result is written to `menu.log` (lines starting with
+`real_car_logos:`). GitHub: https://github.com/robin00795/gta6-real-car-logos
 
 ## Build
 
@@ -282,4 +294,9 @@ helper scripts for this game build.
 
 ## Version 0.9.36 (cleanup)
 - Removed unused code, options and notes.
+- Screen Effect options are unchanged in this version.
+
+## Version 0.9.37 (Real Car Logos names)
+- New: If Real Car Logos (robin00795) is installed in the game `mods` folder, the Vehicle > SPAWN Car list and spawn status show the real vehicle names from its full 2.3 vehicle list. If it is not installed, the normal game names stay.
+- New: CREDITS page lists Real Car Logos (robin00795) with its GitHub link.
 - Screen Effect options are unchanged in this version.

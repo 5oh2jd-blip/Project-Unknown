@@ -661,6 +661,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                                                  "https://github.com/0x000NULL/vicehook",
                                                  "https://github.com/larp-more-better/larp-more-better",
                                                  "https://github.com/ACDevkit/Kerosene",
+                                                 "https://github.com/robin00795/gta6-real-car-logos",
                                                  "https://www.1001fonts.com/craze-font.html",
                                                  "https://www.1001fonts.com/valty-demo-font.html"};
             const int urlCount = static_cast<int>(sizeof(kUrls) / sizeof(kUrls[0]));
@@ -670,8 +671,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             const int count = static_cast<int>(cat.items.size());
             if (sel < 0) sel = 0;
             if (sel >= count) sel = count - 1;
-            const float rowH = 0.035f * S;
-            const float rowStep = 0.0395f * S;
+            const float rowH = 0.0305f * S;
+            const float rowStep = 0.0335f * S;
             const float rowsY = listTop + 0.028f * S;
             const float targetY = rowsY + (sel > 0 ? sel * rowStep : 0.0f);
             if (scopeChanged) g_anim.selY = targetY;

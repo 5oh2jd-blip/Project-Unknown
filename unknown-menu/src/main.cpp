@@ -17,6 +17,7 @@
 #include "input_block.h"
 #include "menu.h"
 #include "vehicle_data.inc"
+#include "real_car_names.inc"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -132,14 +133,42 @@ Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
 
+bool g_realCarLogos = false;
+std::vector<std::vector<const char*>> g_vehicleDisplayNames;
+
 const VehClass& currentVehicleClass() {
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     return kVehicleClasses[g_vehicleClassIndex];
 }
 
+const char* realCarNameFor(const char* model) {
+    if (!model) return nullptr;
+    for (int i = 0; i < kRealCarNameCount; ++i) {
+        if (std::strcmp(kRealCarNames[i].model, model) == 0) return kRealCarNames[i].name;
+    }
+    return nullptr;
+}
+
+void buildVehicleDisplayNames() {
+    g_vehicleDisplayNames.assign(static_cast<size_t>(kVehicleClassCount), {});
+    for (int ci = 0; ci < kVehicleClassCount; ++ci) {
+        const VehClass& c = kVehicleClasses[ci];
+        std::vector<const char*>& names = g_vehicleDisplayNames[ci];
+        names.resize(static_cast<size_t>(c.count));
+        for (int i = 0; i < c.count; ++i) {
+            const char* real = g_realCarLogos ? realCarNameFor(c.models[i]) : nullptr;
+            names[i] = real ? real : c.names[i];
+        }
+    }
+}
+
 const char* const* vehicleOptions(int* count) {
     const VehClass& c = currentVehicleClass();
     if (count) *count = c.count;
+    if (g_vehicleClassIndex >= 0 && g_vehicleClassIndex < static_cast<int>(g_vehicleDisplayNames.size()) &&
+        static_cast<int>(g_vehicleDisplayNames[g_vehicleClassIndex].size()) == c.count) {
+        return g_vehicleDisplayNames[g_vehicleClassIndex].data();
+    }
     return c.names;
 }
 
@@ -878,6 +907,11 @@ void actLinkKerosene() {
     setStatus("Opening Kerosene on GitHub.");
 }
 
+void actLinkRealCarLogos() {
+    openUrl(L"https://github.com/robin00795/gta6-real-car-logos");
+    setStatus("Opening Real Car Logos on GitHub.");
+}
+
 void actLinkCraze() {
     openUrl(L"https://www.1001fonts.com/craze-font.html");
     setStatus("Opening Craze font page.");
@@ -1024,7 +1058,9 @@ void actDeleteAllSpawns() {
 void actSpawn() {
     const VehClass& vc = currentVehicleClass();
     if (g_vehicleIndex < 0 || g_vehicleIndex >= vc.count) g_vehicleIndex = 0;
-    spawnModelNow(vc.models[g_vehicleIndex], vc.names[g_vehicleIndex]);
+    const char* const* names = vehicleOptions(nullptr);
+    const char* display = (names && names[g_vehicleIndex]) ? names[g_vehicleIndex] : vc.names[g_vehicleIndex];
+    spawnModelNow(vc.models[g_vehicleIndex], display);
 }
 
 void actSpawnByName() {
@@ -1364,6 +1400,7 @@ void buildMenu() {
     credits.items.push_back(MenuItem::makeAction("ViceHook (0x000NULL)", actLinkViceHook));
     credits.items.push_back(MenuItem::makeAction("Larp More Better", actLinkLarp));
     credits.items.push_back(MenuItem::makeAction("Kerosene (ACDevkit)", actLinkKerosene));
+    credits.items.push_back(MenuItem::makeAction("Real Car Logos (robin00795)", actLinkRealCarLogos));
     credits.items.push_back(MenuItem::makeAction("Pian45 Studio (Craze font)", actLinkCraze));
     credits.items.push_back(MenuItem::makeAction("Pandeka Foundry (Valty font)", actLinkValty));
     g_menu.push_back(credits);
@@ -2240,6 +2277,35 @@ void tickApply() {
     g_lastPed = ped;
 }
 
+std::wstring dirWithSlash(const std::wstring& path) {
+    const size_t cut = path.find_last_of(L"\\/");
+    return cut == std::wstring::npos ? L"" : path.substr(0, cut + 1);
+}
+
+// Real Car Logos by robin00795 installs carswap.dll in mods\ and its name
+// patches (noms_*.carpatch) in mods\carswap\. Check the game folder next to
+// plugins\ (and the plugin folder itself, for other layouts).
+bool detectRealCarLogos(const wchar_t* modulePath) {
+    if (!modulePath || !modulePath[0]) return false;
+    const std::wstring moduleDir = dirWithSlash(modulePath);
+    std::wstring gameDir = moduleDir;
+    if (!gameDir.empty()) gameDir.pop_back();
+    gameDir = dirWithSlash(gameDir);
+    const std::wstring candidates[2] = {gameDir + L"mods", moduleDir + L"mods"};
+    for (const std::wstring& mods : candidates) {
+        if (mods.empty()) continue;
+        const std::wstring dll = mods + L"\\carswap.dll";
+        if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        WIN32_FIND_DATAW fd{};
+        HANDLE h = FindFirstFileW((mods + L"\\carswap\\noms_*.carpatch").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            FindClose(h);
+            return true;
+        }
+    }
+    return false;
+}
+
 void initOnce() {
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(g_module, path, MAX_PATH);
@@ -2250,6 +2316,11 @@ void initOnce() {
     CreateDirectoryW(g_dataDir.c_str(), nullptr);
     g_settingsPath = g_dataDir + L"settings.ini";
     update::init(path, g_dataDir);
+
+    g_realCarLogos = detectRealCarLogos(path);
+    buildVehicleDisplayNames();
+    appendLog(g_realCarLogos ? "real_car_logos: mod found in mods\\carswap; vehicle spawner uses real names"
+                             : "real_car_logos: not found; vehicle spawner uses normal names");
 
     loadSettings();
     buildMenu();
