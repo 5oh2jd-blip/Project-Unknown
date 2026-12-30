@@ -303,3 +303,7 @@ helper scripts for this game build.
 ## Version 0.9.38 (Real Car Logos check)
 - Fixed: The menu now finds Real Car Logos when `mods\carswap\noms_*.carpatch` name patches are removed. It checks `mods\carswap.dll` and the `mods\carswap` folder, so the vehicle spawner shows the real vehicle names again.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.39 (Trailers & Trains category)
+- New: The Vehicle > SPAWN Car Class list has a Trailers & Trains category with all 35 trailer and train models. Trailer names from Real Car Logos now show in the spawner.
+- Screen Effect options are unchanged in this version.

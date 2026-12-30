@@ -40,6 +40,9 @@ static const char* const kCarModels14[] = {"216cstreamer", "dodo", "duster", "du
 static const char* const kCarNames15[] = {"Airgator", "Azure", "500", "Bombora", "Calder", "Clarion", "Cretacean", "Dibnah", "Como", "Flatdeck", "Fortune", "Hemming (1985)", "Inflatable Flamingo", "Inflatable Towring", "Kayak", "L35P", "Marquis", "Nepa", "Pontoon", "Rhode", "Seacab", "Sea Enchantress", "Seashark", "Sedna", "Shasa", "L20S", "700 GT", "Squalo", "Tao", "Torlan", "Yakuruna"};
 static const char* const kCarModels15[] = {"airgator", "azure", "blade500", "bombora", "calder", "clarion", "cretacean", "dibnah", "dinghy", "flatdeck", "fortune", "hemming", "inflatableflamingo", "inflatabletowring", "kayak", "lurepredator", "marquis", "nepa", "pontoon", "rhode", "seacab", "seaenchantress", "seashark", "sedna", "shasa", "skivvy", "speeder700gt", "squalo", "tao", "torlan", "yakuruna"};
 
+static const char* const kCarNames16[] = {"Airmule", "Freight Train", "Freight Car", "Freight Container", "Freight Trailer", "Metromule", "Metrotrain", "Quad Trailer", "TR5000", "Advert Trailer", "Baggage Trailer", "Baggage Trailer", "Boat Trailer", "Boat Trailer", "Trailer", "Boat Trailer", "Boat Trailer", "Trailer", "Trailer", "Trailer", "Trailer", "Trailer", "Gooseneck Trailer", "Trailer", "Trailer", "Trailer", "Trailers", "Trailer", "Trailer", "Trailer", "Trailer", "Trailer", "Wyman Trailer", "AML 205", "AML C2"};
+static const char* const kCarModels16[] = {"airmule", "freight", "freightcar", "freightgrain", "freighttrailer", "metromule", "metrotrain2", "quadtrailer", "tankercar", "traileradvert", "trailerbaggage1", "trailerbaggage2", "trailerboats1", "trailerboats2", "trailerboats3", "trailerboats4", "trailerboats5", "trailerbox", "trailercar", "trailerfood", "trailerfuel", "trailergenerator", "trailergooseneck", "trailerjetfuel", "trailerlivestock", "trailermotorbike", "trailers", "trailersmall", "trailersmoker", "trailertip", "traileruld1", "traileruld2", "trailerwyman", "train", "traincar2"};
+
 static const VehClass kVehicleClasses[] = {
     {"Super", kCarNames0, kCarModels0, 6},
     {"Sports", kCarNames1, kCarModels1, 11},
@@ -57,6 +60,7 @@ static const VehClass kVehicleClasses[] = {
     {"Helicopters", kCarNames13, kCarModels13, 6},
     {"Planes", kCarNames14, kCarModels14, 12},
     {"Boats", kCarNames15, kCarModels15, 31},
+    {"Trailers & Trains", kCarNames16, kCarModels16, 35},
 };
 static constexpr int kVehicleClassCount = static_cast<int>(sizeof(kVehicleClasses) / sizeof(kVehicleClasses[0]));
-static const char* const kVehicleClassNames[] = {"Super", "Sports", "Sports Classics", "Muscle", "Coupes & Sedans", "SUVs & Pickups", "Off-Road", "Vans & Buses", "Motorcycles & Bicycles", "Industrial & Utility", "Police & Service", "Emergency & Military", "Special Versions", "Helicopters", "Planes", "Boats"};
+static const char* const kVehicleClassNames[] = {"Super", "Sports", "Sports Classics", "Muscle", "Coupes & Sedans", "SUVs & Pickups", "Off-Road", "Vans & Buses", "Motorcycles & Bicycles", "Industrial & Utility", "Police & Service", "Emergency & Military", "Special Versions", "Helicopters", "Planes", "Boats", "Trailers & Trains"};
