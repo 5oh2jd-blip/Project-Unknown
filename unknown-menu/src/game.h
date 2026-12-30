@@ -84,6 +84,7 @@ void setVehicleDoorsLocked(Entity veh, int mode);
 void autoFlipTick(Entity veh, bool on);
 void clearAmbientBlockingSpheres();
 void disableFarArtificialLights(bool on);
+void setBlackoutTimecycle(bool on);
 bool inInterior(Entity ped);
 void setPedMaxMoveBlendRatio(Entity ped, float ratio);
 void clearPedMaxMoveBlendRatio(Entity ped);

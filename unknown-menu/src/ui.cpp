@@ -205,6 +205,40 @@ void drawRing(float cx, float cy, float rx, float ry, float width, uint32_t colo
     }
 }
 
+// Filled rounded rectangle. x, y, w, h are window fractions; r is a height fraction.
+void drawRoundRect(float x, float y, float w, float h, float r, uint32_t color) {
+    if (w <= 0.0f || h <= 0.0f) return;
+    if (r <= 0.0f) {
+        drawRect(x, y, w, h, color);
+        return;
+    }
+    float rx = r / g_aspect;
+    float ry = r;
+    if (rx > w * 0.5f) {
+        rx = w * 0.5f;
+        ry = rx * g_aspect;
+    }
+    if (ry > h * 0.5f) {
+        ry = h * 0.5f;
+        rx = ry / g_aspect;
+    }
+    float pts[64];
+    int n = 0;
+    const int seg = 6;
+    const float cx[4] = {x + rx, x + w - rx, x + w - rx, x + rx};
+    const float cy[4] = {y + ry, y + ry, y + h - ry, y + h - ry};
+    const float a0[4] = {3.14159265f, 4.71238898f, 0.0f, 1.57079633f};
+    for (int c = 0; c < 4; ++c) {
+        for (int i = 0; i <= seg; ++i) {
+            const float a = a0[c] + 1.57079633f * static_cast<float>(i) / static_cast<float>(seg);
+            pts[n * 2] = cx[c] + std::cos(a) * rx;
+            pts[n * 2 + 1] = cy[c] + std::sin(a) * ry;
+            ++n;
+        }
+    }
+    drawPoly(pts, n, color);
+}
+
 float iconWidth(const IconSpec& ic, float S, float h, float ts) {
     if (ic.type == IconType::Key) return badgeWidthKey(ic.label, S, h, ts);
     return h / g_aspect;
@@ -355,6 +389,290 @@ void drawNotice(uint32_t accent, ULONGLONG now) {
     }
 }
 
+// Phone-style menu. It shows the same MenuState and menu list as the F2 panel, so
+// both views always show the same categories, page, item and values.
+void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
+               uint32_t accent, uint32_t accentDim, bool active) {
+    if (cats.empty()) return;
+    if (st.cat < 0 || st.cat >= static_cast<int>(cats.size())) st.cat = 0;
+    if (st.page < 0 || st.page > 2) st.page = 0;
+
+    const float ph = 0.780f;
+    const float pw = ph * (1.0f / g_aspect) * 0.56f;
+    const float px = 0.962f - pw;
+    const float py = 0.105f;
+    const float cr = 0.042f;
+
+    // Shadow, accent frame and dark phone body.
+    drawRoundRect(px + 0.006f, py + 0.008f, pw, ph, cr, 0x000000A8u);
+    drawRoundRect(px - 0.0014f, py - 0.0014f, pw + 0.0028f, ph + 0.0028f, cr + 0.0014f,
+                  active ? accent : withAlpha(accentDim, 0xE0));
+    drawRoundRect(px, py, pw, ph, cr, 0x15151AF8u);
+    // Side buttons.
+    drawRoundRect(px + pw - 0.0008f, py + ph * 0.20f, 0.0022f, ph * 0.095f, 0.0018f, 0x2A2A32FFu);
+    drawRoundRect(px - 0.0014f, py + ph * 0.18f, 0.0022f, ph * 0.060f, 0.0018f, 0x2A2A32FFu);
+    drawRoundRect(px - 0.0014f, py + ph * 0.26f, 0.0022f, ph * 0.060f, 0.0018f, 0x2A2A32FFu);
+
+    const float sx = px + pw * 0.030f;
+    const float sy = py + ph * 0.018f;
+    const float sw = pw * 0.940f;
+    const float sh = ph * 0.964f;
+    const float scr = cr * 0.80f;
+    drawRoundRect(sx, sy, sw, sh, scr, 0x08080CFAu);
+    // Thin glow near the top of the screen.
+    drawRect(sx + sw * 0.10f, sy + 0.0012f, sw * 0.80f, 0.0010f, withAlpha(accent, 0x66));
+    // Notch.
+    const float notchW = sw * 0.30f, notchH = sh * 0.015f;
+    drawRoundRect(sx + sw * 0.5f - notchW * 0.5f, sy + sh * 0.012f, notchW, notchH, notchH * 0.5f, 0x000000EBu);
+
+    const float padX = sw * 0.062f;
+    const float rowX = sx + padX;
+    const float rowW = sw - padX * 2.0f;
+    const float centerX = sx + sw * 0.5f;
+
+    // Status row: version on the left, battery on the right.
+    const float statusY = sy + sh * 0.041f;
+    char ver[48];
+    std::snprintf(ver, sizeof(ver), "PU %s", PU_VERSION);
+    textFit(ver, rowX, statusY, sh * 0.020f, rowW * 0.45f, C_DIM, 0);
+    const float batW = sw * 0.085f, batH = sh * 0.014f;
+    const float batX = rowX + rowW - batW, batY = statusY + sh * 0.002f;
+    drawRect(batX, batY, batW, batH, withAlpha(accent, 0xD8));
+    drawRect(batX + 0.0012f, batY + 0.0012f, batW - 0.0024f, batH - 0.0024f, 0x08080CFF);
+    drawRect(batX + 0.0020f, batY + 0.0020f, (batW - 0.0040f) * 0.72f, batH - 0.0040f, accent);
+
+    const MenuCategory& cat = cats[st.cat];
+    const bool hasPages = !cat.pages.empty();
+    int sub = hasPages ? st.subSel[st.cat] : 0;
+    if (hasPages) {
+        if (sub < 0 || sub >= static_cast<int>(cat.pages.size())) {
+            sub = 0;
+            st.subSel[st.cat] = 0;
+        }
+    }
+
+    // Title and subtitle.
+    const float titleY = sy + sh * 0.074f;
+    const float subY = sy + sh * 0.118f;
+    const float divY = sy + sh * 0.140f;
+    char title[96] = {}, subtitle[96] = {};
+    if (st.page == 0) {
+        logoFit("PROJECT UNKNOWN", centerX, titleY, sh * 0.046f, rowW, accent, 1);
+        std::snprintf(subtitle, sizeof(subtitle), "COMPLETE MENU");
+    } else if (st.page == 1) {
+        std::snprintf(title, sizeof(title), "%s", cat.name);
+        textFit(title, centerX, titleY, sh * 0.036f, rowW, C_TEXT, 1);
+        std::snprintf(subtitle, sizeof(subtitle), "PAGES");
+    } else {
+        if (hasPages) {
+            std::snprintf(title, sizeof(title), "%s", cat.pages[sub].name);
+            std::snprintf(subtitle, sizeof(subtitle), "%s", cat.name);
+        } else {
+            std::snprintf(title, sizeof(title), "%s", cat.name);
+            std::snprintf(subtitle, sizeof(subtitle), "FEATURES");
+        }
+        textFit(title, centerX, titleY, sh * 0.036f, rowW, C_TEXT, 1);
+    }
+    textFit(subtitle, centerX, subY, sh * 0.0165f, rowW, accent, 1);
+    drawRect(rowX, divY, rowW, 0.0007f, withAlpha(accentDim, 0xCC));
+
+    const float footerTop = sy + sh * 0.865f;
+    const float contentTop = divY + sh * 0.014f;
+    const float contentBottom = footerTop - sh * 0.010f;
+    const float contentH = contentBottom - contentTop;
+
+    if (contentH > 0.0f) {
+        if (st.page == 0) {
+            // Category cards with a letter tile.
+            const int count = static_cast<int>(cats.size());
+            const float rowH = contentH / 9.0f;
+            const float rowBox = rowH * 0.86f;
+            const int cap = std::max(1, static_cast<int>(contentH / rowH));
+            int first = 0;
+            if (count > cap) {
+                first = st.cat - cap / 2;
+                if (first < 0) first = 0;
+                if (first > count - cap) first = count - cap;
+            }
+            for (int idx = first; idx < count; ++idx) {
+                const float y = contentTop + static_cast<float>(idx - first) * rowH;
+                if (y + rowBox > contentBottom + 0.002f) break;
+                const bool selected = (idx == st.cat);
+                if (selected) {
+                    drawRoundRect(rowX, y, rowW, rowBox, rowBox * 0.30f, withAlpha(accent, 0x3C));
+                    drawRoundRect(rowX, y, rowW * 0.013f, rowBox, rowBox * 0.30f, accent);
+                }
+                const float iconH = rowBox * 0.62f;
+                const float iconW = iconH / g_aspect;
+                const float iconX = rowX + rowW * 0.052f;
+                const float iconY = y + (rowBox - iconH) * 0.5f;
+                drawRoundRect(iconX, iconY, iconW, iconH, iconH * 0.25f, selected ? accent : withAlpha(accentDim, 0xE8));
+                char letter[2] = {cats[idx].name[0], '\0'};
+                const float lsize = iconH * 0.62f;
+                text(letter, iconX + iconW * 0.5f, iconY + (iconH - lsize) * 0.5f - 0.0004f, lsize, 0xFFFFFFFF, 1);
+                const float ts = sh * 0.021f;
+                const float tx = iconX + iconW + rowW * 0.038f;
+                const float maxW = rowX + rowW - tx - rowW * 0.12f;
+                const float ty = y + (rowBox - ts) * 0.5f - 0.0005f;
+                textFit(cats[idx].name, tx, ty, ts, maxW, selected ? C_TEXT : C_ITEM, 0);
+                char cnt[24];
+                if (std::strcmp(cats[idx].name, "CREDITS") == 0) std::snprintf(cnt, sizeof(cnt), ">");
+                else if (!cats[idx].pages.empty()) std::snprintf(cnt, sizeof(cnt), "%d", static_cast<int>(cats[idx].pages.size()));
+                else std::snprintf(cnt, sizeof(cnt), "%d", static_cast<int>(cats[idx].items.size()));
+                text(cnt, rowX + rowW - rowW * 0.045f, ty + 0.0008f, sh * 0.017f, selected ? accent : C_MUTED, 2);
+            }
+        } else if (st.page == 1) {
+            // Sub-page rows.
+            const int count = static_cast<int>(cat.pages.size());
+            const float rowH = contentH / 13.0f;
+            const float rowBox = rowH * 0.84f;
+            const int cap = std::max(1, static_cast<int>(contentH / rowH));
+            int& sel = st.subSel[st.cat];
+            if (sel < 0 || sel >= count) sel = 0;
+            int first = 0;
+            if (count > cap) {
+                first = sel - cap / 2;
+                if (first < 0) first = 0;
+                if (first > count - cap) first = count - cap;
+            }
+            const float ts = sh * 0.0190f;
+            for (int idx = first; idx < count; ++idx) {
+                const float y = contentTop + static_cast<float>(idx - first) * rowH;
+                if (y + rowBox > contentBottom + 0.002f) break;
+                const bool selected = (idx == sel);
+                if (selected) {
+                    drawRoundRect(rowX, y, rowW, rowBox, rowBox * 0.30f, withAlpha(accent, 0x3C));
+                    drawRoundRect(rowX, y, rowW * 0.013f, rowBox, rowBox * 0.30f, accent);
+                }
+                const float tx = rowX + rowW * 0.055f;
+                const float ty = y + (rowBox - ts) * 0.5f - 0.0004f;
+                char cnt[32];
+                std::snprintf(cnt, sizeof(cnt), "%d >", static_cast<int>(cat.pages[idx].items.size()));
+                const float cntW = getTextWidthFont(cnt, ts * 0.86f, g_font);
+                textFit(cat.pages[idx].name, tx, ty, ts, rowW - (tx - rowX) - cntW - rowW * 0.10f,
+                        selected ? C_TEXT : C_ITEM, 0);
+                text(cnt, rowX + rowW - rowW * 0.042f, ty + ts * 0.10f, ts * 0.86f, selected ? accent : C_MUTED, 2);
+            }
+        } else {
+            // Item rows.
+            const std::vector<MenuItem>* items = nullptr;
+            int* selPtr = nullptr;
+            if (hasPages) {
+                items = &cat.pages[sub].items;
+                selPtr = &st.subItem[st.cat][sub];
+            } else {
+                items = &cat.items;
+                selPtr = &st.item[st.cat];
+            }
+            const int count = items ? static_cast<int>(items->size()) : 0;
+            if (count > 0) {
+                int& sel = *selPtr;
+                if (sel < 0) sel = 0;
+                if (sel >= count) sel = count - 1;
+                const float rowH = contentH / 12.0f;
+                const float rowBox = rowH * 0.86f;
+                const int cap = std::max(1, static_cast<int>(contentH / rowH));
+                int first = 0;
+                if (count > cap) {
+                    first = sel - cap / 2;
+                    if (first < 0) first = 0;
+                    if (first > count - cap) first = count - cap;
+                }
+                const float ts = sh * 0.0185f;
+                for (int idx = first; idx < count; ++idx) {
+                    const float y = contentTop + static_cast<float>(idx - first) * rowH;
+                    if (y + rowBox > contentBottom + 0.002f) break;
+                    const MenuItem& it = (*items)[idx];
+                    const bool selected = (idx == sel);
+                    const bool enabled = it.enabled();
+                    if (selected) {
+                        drawRoundRect(rowX, y, rowW, rowBox, rowBox * 0.30f, withAlpha(accent, 0x3C));
+                        drawRoundRect(rowX, y, rowW * 0.013f, rowBox, rowBox * 0.30f, accent);
+                    }
+                    const float tx = rowX + rowW * 0.052f;
+                    const float ty = y + (rowBox - ts) * 0.5f - 0.0004f;
+                    const uint32_t nameCol = !enabled ? C_MUTED : (selected ? C_TEXT : C_ITEM);
+                    if (it.kind == MenuItem::Kind::Toggle) {
+                        const float th = rowBox * 0.34f;
+                        const float tw = th * 1.75f / g_aspect;
+                        const float nameMax = rowW - (tx - rowX) - tw - rowW * 0.085f;
+                        textFit(it.name, tx, ty, ts, nameMax, nameCol, 0);
+                        const bool on = it.toggle && *it.toggle;
+                        const float swx = rowX + rowW - rowW * 0.045f - tw;
+                        const float swy = y + (rowBox - th) * 0.5f;
+                        drawRoundRect(swx, swy, tw, th, th * 0.5f, on ? accent : 0x3A3A46FF);
+                        const float kh = th * 0.72f, kw = kh / g_aspect;
+                        const float kpad = (th - kh) * 0.5f / g_aspect;
+                        const float kx = on ? swx + tw - kw - kpad : swx + kpad;
+                        drawRoundRect(kx, swy + (th - kh) * 0.5f, kw, kh, kh * 0.5f, on ? 0xFFFFFFFF : 0x9A9AA4FF);
+                    } else if (it.kind == MenuItem::Kind::Choice) {
+                        const int oc = it.optionCountNow();
+                        const int idxv = (it.choice && oc > 0) ? (*it.choice % oc) : 0;
+                        char buf[96];
+                        std::snprintf(buf, sizeof(buf), "< %s >", (it.choice && oc > 0) ? it.optionAt(idxv) : "");
+                        const float chMax = rowW * 0.52f;
+                        const float chSize = fitSize(buf, ts * 0.88f, chMax);
+                        const float chW = getTextWidthFont(buf, chSize, g_font);
+                        const float nameMax = rowW - (tx - rowX) - chW - rowW * 0.060f;
+                        textFit(it.name, tx, ty, ts, nameMax, nameCol, 0);
+                        text(buf, rowX + rowW - rowW * 0.042f, ty + ts * 0.10f, chSize,
+                             selected && enabled ? C_TEXT : C_DIM, 2);
+                    } else {
+                        const float nameMax = rowW - (tx - rowX) - rowW * 0.085f;
+                        textFit(it.name, tx, ty, ts, nameMax, nameCol, 0);
+                        text(">", rowX + rowW - rowW * 0.042f, ty + ts * 0.10f, ts * 0.9f,
+                             !enabled ? C_MUTED : (selected ? accent : C_MUTED), 2);
+                    }
+                }
+            }
+        }
+    }
+
+    // Footer hints, status toast and home bar.
+    drawRect(rowX, footerTop, rowW, 0.0006f, C_LINE);
+    const bool isPad = (g_inputKind == 1 || g_inputKind == 2);
+    const char* hint = "";
+    if (isPad) {
+        if (st.page == 2) hint = "D-pad Move/Change  A Use  B Back  LB+Y Close";
+        else if (st.page == 1) hint = "D-pad Select  A Open  B Back  LB+Y Close";
+        else hint = "D-pad Select  A Open  B Close  LB+Y Close";
+    } else {
+        if (st.page == 2) hint = "W/S Move  A/D Change  Enter Use  Bksp Back  F3 Close";
+        else if (st.page == 1) hint = "W/S Select  Enter Open  Bksp Back  F3 Close";
+        else hint = "W/S Select  Enter Open  F3 Close  F2 Menu";
+    }
+    textFit(hint, centerX, footerTop + sh * 0.012f, sh * 0.0152f, rowW, C_DIM, 1);
+    if (status && status[0] && statusAge < 4.0f) {
+        uint32_t a = 0xFF;
+        if (statusAge > 3.0f) a = static_cast<uint32_t>((4.0f - statusAge) * 255.0f) & 0xFF;
+        const float toastH = sh * 0.042f;
+        const float toastY = footerTop - toastH - sh * 0.005f;
+        drawRoundRect(rowX, toastY, rowW, toastH, toastH * 0.40f, 0x181820F0u);
+        textFit(status, centerX, toastY + (toastH - sh * 0.0165f) * 0.5f, sh * 0.0165f, rowW - rowW * 0.06f,
+                (accent & 0xFFFFFF00u) | a, 1);
+    }
+    const float hiW = rowW * 0.42f, hiH = sh * 0.007f;
+    drawRoundRect(centerX - hiW * 0.5f, sy + sh * 0.968f, hiW, hiH, hiH * 0.5f, 0xFFFFFF66u);
+
+    // Model name entry popup, drawn on the phone when it has focus.
+    if (g_textMode && active) {
+        const float bw = rowW;
+        const float bh = sh * 0.190f;
+        const float bx = rowX;
+        const float by = contentTop + sh * 0.10f;
+        const float ft = 0.0009f;
+        drawRoundRect(bx - ft, by - ft, bw + ft * 2.0f, bh + ft * 2.0f, sh * 0.023f + ft, accent);
+        drawRoundRect(bx, by, bw, bh, sh * 0.023f, 0x111118FAu);
+        textFit("SPAWN BY MODEL NAME", bx + bw * 0.06f, by + bh * 0.10f, sh * 0.019f, bw * 0.88f, accent, 0);
+        char shown[80];
+        if (g_textLen > 0) std::snprintf(shown, sizeof(shown), "%s_", g_textBuf);
+        else std::snprintf(shown, sizeof(shown), "(type model name)");
+        textFit(shown, bx + bw * 0.06f, by + bh * 0.36f, sh * 0.026f, bw * 0.88f, g_textLen > 0 ? C_TEXT : C_MUTED, 0);
+        textFit("Enter Spawn  Bksp Delete  Esc Cancel", bx + bw * 0.06f, by + bh * 0.78f, sh * 0.0145f,
+                bw * 0.88f, C_DIM, 0);
+    }
+}
+
 }  // namespace
 
 void init(void* module) {
@@ -391,7 +709,7 @@ void notice(const char* text, float seconds) {
 }
 
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
-          bool showSpeedo, float speedMps, int speedUnit) {
+          bool showSpeedo, float speedMps, int speedUnit, bool phoneOpen, bool phoneActive) {
     const ULONGLONG now = GetTickCount64();
     float dt = g_anim.lastFrame ? static_cast<float>(now - g_anim.lastFrame) / 1000.0f : 0.016f;
     g_anim.lastFrame = now;
@@ -430,16 +748,17 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         if (v < 0.0f) v = 0.0f;
         char sb[48];
         std::snprintf(sb, sizeof(sb), "%.0f %s", v, kUnitLabels[u]);
-        text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
+        if (phoneOpen) text(sb, 0.022f, 0.875f, 0.036f, accent, 0);
+        else text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
     }
 
     // Big centred message (update results), shown even when the menu is closed.
     drawNotice(accent, now);
 
-    if (!st.open || cats.empty()) {
+    if (cats.empty()) return;
+    if (!st.open) {
         g_anim.wasOpen = false;
-        return;
-    }
+    } else {
     if (st.cat < 0 || st.cat >= static_cast<int>(cats.size())) st.cat = 0;
     if (st.page < 0 || st.page > 2) st.page = 0;
 
@@ -853,7 +1172,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             C_MUTED, 2);
 
     // Model name entry popup (Spawn by Model Name).
-    if (g_textMode) {
+    if (g_textMode && !phoneActive) {
         const float bw = rw;
         const float bh = 0.0560f * S;
         const float bx = rx;
@@ -876,6 +1195,9 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         textFit("Enter Spawn   Bksp Delete   Esc Cancel", bx + 0.006f * S, by + 0.0410f * S, 0.0068f * S,
                 avail, C_DIM, 0);
     }
+    }  // if (st.open)
+
+    if (phoneOpen) drawPhone(cats, st, status, statusAge, accent, accentDim, phoneActive);
 }
 
 }  // namespace ui

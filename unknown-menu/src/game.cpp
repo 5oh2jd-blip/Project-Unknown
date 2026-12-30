@@ -112,6 +112,8 @@ constexpr uint64_t N_SET_PED_CONFIG_FLAG = 0x40BE3B9CE6EC01B3ULL;
 constexpr uint64_t N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES = 0xC450180DA3DD9F1FULL;
 constexpr uint64_t N_DISABLE_FAR_ARTIFICIAL_LIGHTS = 0x953D811632D7B1D0ULL;
 constexpr uint64_t N_DISABLE_VEHICLE_DISTANT_LIGHTS = 0x2E0E737BE23808C2ULL;
+constexpr uint64_t N_VISE_SET_TIMECYCLE_VAR = 0x5649534554435631ULL;    // VISE::_SET_TIMECYCLE_VAR_OVERRIDE
+constexpr uint64_t N_VISE_CLEAR_TIMECYCLE_VAR = 0x5649534554435630ULL;  // VISE::_CLEAR_TIMECYCLE_VAR_OVERRIDE
 constexpr uint64_t N_GET_INTERIOR_FROM_ENTITY = 0xA89B909E4BE89767ULL;
 constexpr uint64_t N_IS_VALID_INTERIOR = 0xA6086093FE83E4CEULL;
 constexpr uint64_t N_SET_PED_MAX_MOVE_BLEND_RATIO = 0xBD882D146BFE0D2DULL;
@@ -442,6 +444,49 @@ void clearAmbientBlockingSpheres() {
 void disableFarArtificialLights(bool on) {
     if (nativeExists(N_DISABLE_FAR_ARTIFICIAL_LIGHTS)) callNative<void>(N_DISABLE_FAR_ARTIFICIAL_LIGHTS, on);
     if (nativeExists(N_DISABLE_VEHICLE_DISTANT_LIGHTS)) callNative<void>(N_DISABLE_VEHICLE_DISTANT_LIGHTS, on);
+}
+
+// Holds the game's own light-related timecycle values at zero so nearby artificial
+// lights (street lamps, lit windows, signs and the sky glow) go dark as well as the
+// far LOD lights. VISE writes the overrides after the game's timecycle modifiers
+// every frame; they stay until cleared.
+void setBlackoutTimecycle(bool on) {
+    static bool sOn = false;
+    if (on == sOn) return;
+    if (!nativeExists(N_VISE_SET_TIMECYCLE_VAR) || !nativeExists(N_VISE_CLEAR_TIMECYCLE_VAR)) {
+        logGame("blackout: VISE timecycle override natives not found");
+        sOn = on;
+        return;
+    }
+    static const char* const kNames[] = {
+        "artificial_light_intensity", "artificial_light_power", "window_emissive_intensity_multiplier",
+        "global_emissive_scale", "local_atmosphere_light_pollution_intensity"};
+    if (on) {
+        char msg[512];
+        int pos = std::snprintf(msg, sizeof(msg), "blackout: tc");
+        for (const char* name : kNames) {
+            const uint32_t h = pu::joaatHash(name);
+            bool ok = false;
+            __try {
+                ok = callNative<bool>(N_VISE_SET_TIMECYCLE_VAR, h, 0.0f);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                ok = false;
+            }
+            if (pos < static_cast<int>(sizeof(msg)) - 64)
+                pos += std::snprintf(msg + pos, sizeof(msg) - pos, " %s=%d", name, ok ? 1 : 0);
+        }
+        logGame(msg);
+    } else {
+        for (const char* name : kNames) {
+            const uint32_t h = pu::joaatHash(name);
+            __try {
+                callNative<bool>(N_VISE_CLEAR_TIMECYCLE_VAR, h);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+        logGame("blackout: tc cleared");
+    }
+    sOn = on;
 }
 
 bool inInterior(Entity ped) {

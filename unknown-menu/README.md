@@ -261,3 +261,9 @@ helper scripts for this game build.
 - Vehicle: new VEHICLE > CONTROLS page with Auto Flip Upright toggle, Lock Doors toggle, Start Engine, Stop Engine, Open All Doors and Close All Doors.
 - Screen Effect options are unchanged in this version.
 - All new toggles are saved in `settings.ini`.
+
+## Version 0.9.27 (phone menu, blackout close lights, smoother rainbow)
+- New: Phone Menu (F3, SYSTEM > MAIN > Phone Menu, or LB + Y on a pad). It shows the complete menu as a phone-shaped overlay on the right side of the screen. The phone and the F2 menu use the same menu state, so selections, pages and values stay the same in both views. Phone Menu is saved in `settings.ini`.
+- World: Blackout now also holds the game's light timecycle values at zero (artificial light intensity, artificial light power, window emissive, global emissive and light pollution), so near street lamps, lit windows and signs turn off too. It logs which of these values exist in `menu.log` (lines starting with `blackout:`).
+- Rainbow Paint now steps through 207 of the game's own paint colors with smaller steps and changes every 0.24 seconds, so the paint looks smoother.
+- Screen Effect options are unchanged in this version.
