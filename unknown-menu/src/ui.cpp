@@ -389,6 +389,39 @@ void drawNotice(uint32_t accent, ULONGLONG now) {
     }
 }
 
+// Custom "PU" logo for the phone menu: a rounded badge with the letters in the
+// Craze font. It uses the menu accent color, so it follows the chosen theme
+// (including a custom color).
+void drawPuLogo(float x, float y, float h, uint32_t accent, uint32_t accentDim) {
+    const float w = (h * 1.16f) / g_aspect;
+    const float cx = x + w * 0.5f;
+    const float cy = y + h * 0.5f;
+    const float r = h * 0.25f;
+    // Soft glow, accent frame and dark tile.
+    drawRoundRect(x - w * 0.055f, y - h * 0.060f, w * 1.11f, h * 1.12f, r * 1.18f, withAlpha(accent, 0x22));
+    drawRoundRect(x - w * 0.025f, y - h * 0.028f, w * 1.05f, h * 1.056f, r * 1.09f, withAlpha(accent, 0x38));
+    drawRoundRect(x, y, w, h, r, accent);
+    const float bx = (h * 0.045f) / g_aspect;
+    const float by = h * 0.045f;
+    drawRoundRect(x + bx, y + by, w - bx * 2.0f, h - by * 2.0f, r * 0.86f, 0x12121AF8);
+    // Small accent bars beside the letters.
+    const float barW = (h * 0.032f) / g_aspect;
+    drawRoundRect(x + w * 0.072f, y + h * 0.27f, barW, h * 0.46f, h * 0.016f, withAlpha(accent, 0x66));
+    drawRoundRect(x + w * 0.928f - barW, y + h * 0.27f, barW, h * 0.46f, h * 0.016f, withAlpha(accent, 0x66));
+    // PU in the Craze font.
+    const char* txt = "PU";
+    float ts = h * 0.60f;
+    const float maxW = w * 0.68f;
+    const float tw = getTextWidthFont(txt, ts, g_logoFont);
+    if (tw > maxW && tw > 0.0f) ts *= maxW / tw;
+    const float ty = cy - ts * 0.47f - 0.0004f;
+    logoText(txt, cx + 0.0008f, ty + 0.0009f, ts, withAlpha(accentDim, 0xD8), 1);
+    logoText(txt, cx, ty, ts, accent, 1);
+    // Short underline bar.
+    const float underW = w * 0.34f, underH = h * 0.036f;
+    drawRoundRect(cx - underW * 0.5f, y + h * 0.755f, underW, underH, underH * 0.5f, accentDim);
+}
+
 // Phone-style menu. It shows the same MenuState and menu list as the F2 panel, so
 // both views always show the same categories, page, item and values.
 void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
@@ -451,17 +484,23 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
         }
     }
 
-    // Title and subtitle.
-    const float titleY = sy + sh * 0.074f;
-    const float subY = sy + sh * 0.118f;
-    const float divY = sy + sh * 0.140f;
+    // App header: PU logo badge on the left, title and subtitle on the right.
+    const float headerTop = sy + sh * 0.070f;
+    const float logoH = sh * 0.086f;
+    const float logoW = (logoH * 1.16f) / g_aspect;
+    drawPuLogo(rowX, headerTop, logoH, accent, accentDim);
+    const float textX = rowX + logoW + rowW * 0.042f;
+    const float textMaxW = rowX + rowW - textX;
+    const float titleY = headerTop + sh * 0.008f;
+    const float subY = titleY + sh * 0.034f;
+    const float divY = sy + sh * 0.162f;
     char title[96] = {}, subtitle[96] = {};
     if (st.page == 0) {
-        logoFit("PROJECT UNKNOWN", centerX, titleY, sh * 0.046f, rowW, accent, 1);
+        logoFit("PROJECT UNKNOWN", textX, titleY, sh * 0.032f, textMaxW, accent, 0);
         std::snprintf(subtitle, sizeof(subtitle), "COMPLETE MENU");
     } else if (st.page == 1) {
         std::snprintf(title, sizeof(title), "%s", cat.name);
-        textFit(title, centerX, titleY, sh * 0.036f, rowW, C_TEXT, 1);
+        textFit(title, textX, titleY, sh * 0.034f, textMaxW, C_TEXT, 0);
         std::snprintf(subtitle, sizeof(subtitle), "PAGES");
     } else {
         if (hasPages) {
@@ -471,9 +510,9 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
             std::snprintf(title, sizeof(title), "%s", cat.name);
             std::snprintf(subtitle, sizeof(subtitle), "FEATURES");
         }
-        textFit(title, centerX, titleY, sh * 0.036f, rowW, C_TEXT, 1);
+        textFit(title, textX, titleY, sh * 0.034f, textMaxW, C_TEXT, 0);
     }
-    textFit(subtitle, centerX, subY, sh * 0.0165f, rowW, accent, 1);
+    textFit(subtitle, textX, subY, sh * 0.0165f, textMaxW, accent, 0);
     drawRect(rowX, divY, rowW, 0.0007f, withAlpha(accentDim, 0xCC));
 
     const float footerTop = sy + sh * 0.865f;

@@ -267,3 +267,6 @@ helper scripts for this game build.
 - World: Blackout now also holds the game's light timecycle values at zero (artificial light intensity, artificial light power, window emissive, global emissive and light pollution), so near street lamps, lit windows and signs turn off too. It logs which of these values exist in `menu.log` (lines starting with `blackout:`).
 - Rainbow Paint now steps through 207 of the game's own paint colors with smaller steps and changes every 0.24 seconds, so the paint looks smoother.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.28 (phone logo)
+- New: The Phone Menu now has a custom "PU" logo badge in the header. It uses the Craze font and draws in the current menu theme color, so it changes with the theme (including a custom color). The phone header now shows the logo on the left with the page title and subtitle on the right.
