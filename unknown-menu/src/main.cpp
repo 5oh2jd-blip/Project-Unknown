@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -31,9 +32,10 @@ int g_uiThemeIndex = 0;
 int g_uiTransparencyIndex = 0;
 int g_uiCustomR = 229, g_uiCustomG = 57, g_uiCustomB = 53;
 int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
-bool g_textMode = false;  // model name entry popup
+bool g_textMode = false;  // text entry popup
 char g_textBuf[64] = {};
 int g_textLen = 0;
+int g_textKind = 1;  // 1 = model name, 2 = car name search
 
 namespace {
 
@@ -170,6 +172,174 @@ const char* const* vehicleOptions(int* count) {
         return g_vehicleDisplayNames[g_vehicleClassIndex].data();
     }
     return c.names;
+}
+
+// ---- Spawner extras: history, favorites, search, presets -------------------
+struct CarRef {
+    int cls = 0;
+    std::string model;
+};
+
+constexpr int kHistoryMax = 8;
+constexpr int kFavoriteMax = 20;
+constexpr int kPresetCount = 3;
+constexpr int kSearchMax = 50;
+const char* const kPresetSlotNames[] = {"Preset 1", "Preset 2", "Preset 3"};
+
+std::vector<CarRef> g_history;
+std::vector<CarRef> g_favorites;
+std::vector<CarRef> g_searchResults;
+int g_historyIndex = 0;
+int g_favoriteIndex = 0;
+int g_searchIndex = 0;
+int g_presetSlot = 0;
+bool g_favoriteCurrent = false;
+
+struct SpawnPreset {
+    bool set = false;
+    int cls = 0;
+    std::string model;
+    bool inside = true;
+    bool despawn = false;
+    bool unlock = false;
+    bool noTracker = false;
+};
+SpawnPreset g_presets[kPresetCount];
+
+std::vector<std::string> g_historyNames, g_favoriteNames, g_searchNames;
+std::vector<const char*> g_historyPtrs, g_favoritePtrs, g_searchPtrs;
+
+void saveSettings();
+void setStatus(const char* text);
+
+int findCarIndex(int cls, const char* model) {
+    if (!model || cls < 0 || cls >= kVehicleClassCount) return -1;
+    const VehClass& c = kVehicleClasses[cls];
+    for (int i = 0; i < c.count; ++i) {
+        if (std::strcmp(c.models[i], model) == 0) return i;
+    }
+    return -1;
+}
+
+const char* carDisplayName(int cls, int idx) {
+    if (cls < 0 || cls >= kVehicleClassCount) return "";
+    const VehClass& c = kVehicleClasses[cls];
+    if (idx < 0 || idx >= c.count) return "";
+    if (cls < static_cast<int>(g_vehicleDisplayNames.size()) &&
+        idx < static_cast<int>(g_vehicleDisplayNames[cls].size()))
+        return g_vehicleDisplayNames[cls][idx];
+    return c.names[idx];
+}
+
+void fillCarOptions(const std::vector<CarRef>& list, const char* emptyText, std::vector<std::string>& names,
+                    std::vector<const char*>& ptrs) {
+    names.clear();
+    if (list.empty()) {
+        names.push_back(emptyText);
+    } else {
+        for (const CarRef& r : list) {
+            const int idx = findCarIndex(r.cls, r.model.c_str());
+            names.push_back(idx >= 0 ? carDisplayName(r.cls, idx) : r.model);
+        }
+    }
+    ptrs.clear();
+    ptrs.reserve(names.size());
+    for (const std::string& s : names) ptrs.push_back(s.c_str());
+}
+
+void rebuildSpawnLists() {
+    fillCarOptions(g_history, "(no spawn history yet)", g_historyNames, g_historyPtrs);
+    fillCarOptions(g_favorites, "(no favorites yet)", g_favoriteNames, g_favoritePtrs);
+    fillCarOptions(g_searchResults, "(no search results)", g_searchNames, g_searchPtrs);
+    if (g_historyIndex < 0 || g_historyIndex >= static_cast<int>(g_historyPtrs.size())) g_historyIndex = 0;
+    if (g_favoriteIndex < 0 || g_favoriteIndex >= static_cast<int>(g_favoritePtrs.size())) g_favoriteIndex = 0;
+    if (g_searchIndex < 0 || g_searchIndex >= static_cast<int>(g_searchPtrs.size())) g_searchIndex = 0;
+}
+
+void syncCurrentFavorite() {
+    g_favoriteCurrent = false;
+    const VehClass& c = currentVehicleClass();
+    if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) return;
+    for (const CarRef& f : g_favorites) {
+        if (f.cls == g_vehicleClassIndex && f.model == c.models[g_vehicleIndex]) {
+            g_favoriteCurrent = true;
+            break;
+        }
+    }
+}
+
+void selectCar(int cls, const char* model) {
+    const int idx = findCarIndex(cls, model);
+    if (idx < 0) return;
+    g_vehicleClassIndex = cls;
+    g_vehicleIndex = idx;
+    syncCurrentFavorite();
+}
+
+void recordHistory(int cls, const char* model) {
+    if (findCarIndex(cls, model) < 0) return;
+    for (size_t i = 0; i < g_history.size(); ++i) {
+        if (g_history[i].cls == cls && g_history[i].model == model) {
+            g_history.erase(g_history.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    CarRef r;
+    r.cls = cls;
+    r.model = model;
+    g_history.insert(g_history.begin(), r);
+    if (static_cast<int>(g_history.size()) > kHistoryMax) g_history.resize(kHistoryMax);
+    g_historyIndex = 0;
+    rebuildSpawnLists();
+    saveSettings();
+}
+
+void parseCarLine(const char* value, std::vector<CarRef>& out, int maxCount) {
+    if (static_cast<int>(out.size()) >= maxCount) return;
+    int cls = 0;
+    char model[64] = {};
+    if (std::sscanf(value, "%d|%63[^|\r\n]", &cls, model) != 2) return;
+    if (findCarIndex(cls, model) < 0) return;
+    for (const CarRef& r : out) {
+        if (r.cls == cls && r.model == model) return;
+    }
+    CarRef r;
+    r.cls = cls;
+    r.model = model;
+    out.push_back(r);
+}
+
+void parsePresetLine(const char* slotText, const char* value) {
+    const int slot = std::atoi(slotText);
+    if (slot < 0 || slot >= kPresetCount) return;
+    int set = 0, cls = 0, ins = 1, desp = 0, unl = 0, nt = 0;
+    char model[64] = {};
+    if (std::sscanf(value, "%d|%d|%63[^|\r\n]|%d|%d|%d|%d", &set, &cls, model, &ins, &desp, &unl, &nt) == 7 && set &&
+        findCarIndex(cls, model) >= 0) {
+        SpawnPreset& p = g_presets[slot];
+        p.set = true;
+        p.cls = cls;
+        p.model = model;
+        p.inside = ins != 0;
+        p.despawn = desp != 0;
+        p.unlock = unl != 0;
+        p.noTracker = nt != 0;
+    }
+}
+
+const char* const* historyOptions(int* count) {
+    if (count) *count = static_cast<int>(g_historyPtrs.size());
+    return g_historyPtrs.data();
+}
+
+const char* const* favoriteOptions(int* count) {
+    if (count) *count = static_cast<int>(g_favoritePtrs.size());
+    return g_favoritePtrs.data();
+}
+
+const char* const* searchOptions(int* count) {
+    if (count) *count = static_cast<int>(g_searchPtrs.size());
+    return g_searchPtrs.data();
 }
 
 const char* const kMoneyNames[] = {"$10,000", "$50,000", "$100,000", "$250,000", "$500,000", "$1,000,000"};
@@ -493,6 +663,18 @@ void saveSettings() {
                  g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
+    for (size_t i = 0; i < g_history.size(); ++i)
+        std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
+    for (size_t i = 0; i < g_favorites.size(); ++i)
+        std::fprintf(f, "favorite_%d=%d|%s\n", static_cast<int>(i), g_favorites[i].cls, g_favorites[i].model.c_str());
+    for (int i = 0; i < kPresetCount; ++i) {
+        const SpawnPreset& p = g_presets[i];
+        if (p.set)
+            std::fprintf(f, "preset_%d=1|%d|%s|%d|%d|%d|%d\n", i, p.cls, p.model.c_str(), p.inside ? 1 : 0,
+                         p.despawn ? 1 : 0, p.unlock ? 1 : 0, p.noTracker ? 1 : 0);
+        else
+            std::fprintf(f, "preset_%d=0\n", i);
+    }
     std::fclose(f);
 }
 
@@ -500,6 +682,10 @@ void loadSettings() {
     if (g_settingsPath.empty()) return;
     FILE* f = _wfopen(g_settingsPath.c_str(), L"rb");
     if (!f) return;
+    g_history.clear();
+    g_favorites.clear();
+    g_searchResults.clear();
+    for (int i = 0; i < kPresetCount; ++i) g_presets[i] = SpawnPreset{};
     char line[160];
     while (std::fgets(line, sizeof(line), f)) {
         char* eq = std::strchr(line, '=');
@@ -595,6 +781,9 @@ void loadSettings() {
         else if (std::strcmp(key, "meleeproof") == 0) g_meleeproof = value != 0;
         else if (std::strcmp(key, "lock_doors") == 0) g_lockDoors = value != 0;
         else if (std::strcmp(key, "auto_flip") == 0) g_autoFlip = value != 0;
+        if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
+        else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
+        else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
@@ -636,6 +825,13 @@ void loadSettings() {
     if (g_speedUnitIndex < 0 || g_speedUnitIndex >= kSpeedUnitCount) g_speedUnitIndex = 0;
     if (g_autoSpeedIndex < 0 || g_autoSpeedIndex >= kAutoSpeedCount) g_autoSpeedIndex = 1;
     if (g_screenEffectIndex < 0 || g_screenEffectIndex >= kEffectCount) g_screenEffectIndex = 0;
+    if (g_presetSlot < 0 || g_presetSlot >= kPresetCount) g_presetSlot = 0;
+    g_searchResults.clear();
+    g_historyIndex = 0;
+    g_favoriteIndex = 0;
+    g_searchIndex = 0;
+    rebuildSpawnLists();
+    syncCurrentFavorite();
 }
 
 // ---- Actions --------------------------------------------------------------
@@ -998,6 +1194,18 @@ void spawnModelNow(const char* model, const char* display) {
         if (g_spawnDespawnPrev) deleteOldSpawnsNow();
         if (veh.valid()) g_mySpawns.push_back(veh);
         g_lastSpawn = veh;
+        {
+            int hcls = -1;
+            const VehClass& cur = currentVehicleClass();
+            if (g_vehicleIndex >= 0 && g_vehicleIndex < cur.count &&
+                std::strcmp(cur.models[g_vehicleIndex], model) == 0) {
+                hcls = g_vehicleClassIndex;
+            } else {
+                for (int ci = 0; ci < kVehicleClassCount && hcls < 0; ++ci)
+                    if (findCarIndex(ci, model) >= 0) hcls = ci;
+            }
+            if (hcls >= 0) recordHistory(hcls, model);
+        }
         std::snprintf(buf, sizeof(buf), "Spawned %s.", display);
     } else {
         std::snprintf(buf, sizeof(buf), "Could not spawn %s.", display);
@@ -1064,8 +1272,158 @@ void actSpawn() {
 }
 
 void actSpawnByName() {
+    g_textKind = 1;
     g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
     setStatus("Type a model name, then press Enter.");
+}
+
+void actSearchCar() {
+    g_textKind = 2;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type part of a car name, then press Enter.");
+}
+
+void applyCarSearch(const char* query) {
+    g_searchResults.clear();
+    std::string q;
+    if (query) {
+        for (const char* p = query; *p; ++p) q.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+    }
+    if (q.empty()) {
+        rebuildSpawnLists();
+        setStatus("Type part of a car name first.");
+        return;
+    }
+    auto contains = [&q](const char* text) {
+        if (!text) return false;
+        std::string low;
+        for (const char* p = text; *p; ++p) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+        return low.find(q) != std::string::npos;
+    };
+    for (int ci = 0; ci < kVehicleClassCount && static_cast<int>(g_searchResults.size()) < kSearchMax; ++ci) {
+        const VehClass& c = kVehicleClasses[ci];
+        for (int i = 0; i < c.count && static_cast<int>(g_searchResults.size()) < kSearchMax; ++i) {
+            if (contains(carDisplayName(ci, i)) || contains(c.models[i])) {
+                CarRef r;
+                r.cls = ci;
+                r.model = c.models[i];
+                g_searchResults.push_back(r);
+            }
+        }
+    }
+    g_searchIndex = 0;
+    rebuildSpawnLists();
+    char buf[160];
+    if (g_searchResults.empty()) {
+        std::snprintf(buf, sizeof(buf), "No car matches \"%s\".", query);
+    } else if (static_cast<int>(g_searchResults.size()) >= kSearchMax) {
+        std::snprintf(buf, sizeof(buf), "First %d cars match \"%s\". Pick one in Search Result.", kSearchMax, query);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%d car(s) match \"%s\". Pick one in Search Result.",
+                      static_cast<int>(g_searchResults.size()), query);
+    }
+    setStatus(buf);
+}
+
+void spawnCarRef(int cls, const char* model) {
+    const int idx = findCarIndex(cls, model);
+    if (idx < 0) {
+        setStatus("That car is not in this game build.");
+        return;
+    }
+    selectCar(cls, model);
+    spawnModelNow(model, carDisplayName(cls, g_vehicleIndex));
+    saveSettings();
+}
+
+void actSpawnHistory() {
+    if (g_history.empty()) {
+        setStatus("No spawn history yet.");
+        return;
+    }
+    const CarRef r = g_history[g_historyIndex % static_cast<int>(g_history.size())];
+    spawnCarRef(r.cls, r.model.c_str());
+}
+
+void actSpawnFavorite() {
+    if (g_favorites.empty()) {
+        setStatus("No favorite cars yet. Turn on Favorite Current Car.");
+        return;
+    }
+    const CarRef r = g_favorites[g_favoriteIndex % static_cast<int>(g_favorites.size())];
+    spawnCarRef(r.cls, r.model.c_str());
+}
+
+void actSpawnSearch() {
+    if (g_searchResults.empty()) {
+        setStatus("Run Search Car by Name first.");
+        return;
+    }
+    const CarRef r = g_searchResults[g_searchIndex % static_cast<int>(g_searchResults.size())];
+    spawnCarRef(r.cls, r.model.c_str());
+}
+
+void actSpawnRandom() {
+    int total = 0;
+    for (int ci = 0; ci < kVehicleClassCount; ++ci) total += kVehicleClasses[ci].count;
+    if (total <= 0) return;
+    static bool seeded = false;
+    if (!seeded) {
+        std::srand(static_cast<unsigned>(GetTickCount64() & 0xffffffffu));
+        seeded = true;
+    }
+    int pick = std::rand() % total;
+    for (int ci = 0; ci < kVehicleClassCount; ++ci) {
+        const VehClass& c = kVehicleClasses[ci];
+        if (pick < c.count) {
+            selectCar(ci, c.models[pick]);
+            spawnModelNow(c.models[pick], carDisplayName(ci, pick));
+            return;
+        }
+        pick -= c.count;
+    }
+}
+
+void actSavePreset() {
+    if (g_presetSlot < 0 || g_presetSlot >= kPresetCount) g_presetSlot = 0;
+    const VehClass& c = currentVehicleClass();
+    if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
+        setStatus("Select a car first.");
+        return;
+    }
+    SpawnPreset& p = g_presets[g_presetSlot];
+    p.set = true;
+    p.cls = g_vehicleClassIndex;
+    p.model = c.models[g_vehicleIndex];
+    p.inside = g_spawnInside;
+    p.despawn = g_spawnDespawnPrev;
+    p.unlock = g_spawnUnlock;
+    p.noTracker = g_spawnNoTracker;
+    saveSettings();
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "%s saved: %s.", kPresetSlotNames[g_presetSlot],
+                  carDisplayName(g_vehicleClassIndex, g_vehicleIndex));
+    setStatus(buf);
+}
+
+void actSpawnPreset() {
+    if (g_presetSlot < 0 || g_presetSlot >= kPresetCount) g_presetSlot = 0;
+    const SpawnPreset& p = g_presets[g_presetSlot];
+    if (!p.set || findCarIndex(p.cls, p.model.c_str()) < 0) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%s is empty. Save a car to it first.", kPresetSlotNames[g_presetSlot]);
+        setStatus(buf);
+        return;
+    }
+    g_spawnInside = p.inside;
+    g_spawnDespawnPrev = p.despawn;
+    g_spawnUnlock = p.unlock;
+    g_spawnNoTracker = p.noTracker;
+    spawnCarRef(p.cls, p.model.c_str());
 }
 
 
@@ -1286,6 +1644,15 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("No Tracker on Spawn", &g_spawnNoTracker));
         page.items.push_back(MenuItem::makeChoice("Car Class", &g_vehicleClassIndex, kVehicleClassNames, kVehicleClassCount));
         page.items.push_back(MenuItem::makeDynamicChoice("Car", &g_vehicleIndex, vehicleOptions));
+        page.items.push_back(MenuItem::makeAction("Spawn Random Car", actSpawnRandom));
+        page.items.push_back(MenuItem::makeAction("Search Car by Name", actSearchCar));
+        page.items.push_back(MenuItem::makeDynamicChoice("Search Result", &g_searchIndex, searchOptions));
+        page.items.push_back(MenuItem::makeToggle("Favorite Current Car", &g_favoriteCurrent));
+        page.items.push_back(MenuItem::makeDynamicChoice("Favorite Car", &g_favoriteIndex, favoriteOptions));
+        page.items.push_back(MenuItem::makeChoice("Preset Slot", &g_presetSlot, kPresetSlotNames, kPresetCount));
+        page.items.push_back(MenuItem::makeAction("Save Spawn Preset", actSavePreset));
+        page.items.push_back(MenuItem::makeAction("Spawn Preset", actSpawnPreset));
+        page.items.push_back(MenuItem::makeDynamicChoice("Recent Car", &g_historyIndex, historyOptions));
         page.items.push_back(MenuItem::makeAction("Spawn by Model Name", actSpawnByName));
         page.items.push_back(MenuItem::makeAction("Delete Last Spawned", actDeleteLastSpawn));
         page.items.push_back(MenuItem::makeAction("Delete All Spawned", actDeleteAllSpawns));
@@ -1727,6 +2094,45 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_noRandomPolice) {
         game::setRandomPolice(on);
         setStatus(on ? "No random police on." : "No random police off.");
+    } else if (it.toggle == &g_favoriteCurrent) {
+        const VehClass& c = currentVehicleClass();
+        if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
+            g_favoriteCurrent = false;
+            setStatus("Select a car first.");
+            return;
+        }
+        const char* model = c.models[g_vehicleIndex];
+        const char* disp = carDisplayName(g_vehicleClassIndex, g_vehicleIndex);
+        if (on) {
+            bool exists = false;
+            for (const CarRef& f : g_favorites)
+                if (f.cls == g_vehicleClassIndex && f.model == model) exists = true;
+            if (!exists && static_cast<int>(g_favorites.size()) >= kFavoriteMax) {
+                g_favoriteCurrent = false;
+                setStatus("Favorites list is full (20).");
+                return;
+            }
+            if (!exists) {
+                CarRef r;
+                r.cls = g_vehicleClassIndex;
+                r.model = model;
+                g_favorites.push_back(r);
+            }
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Added to favorites: %s.", disp);
+            setStatus(buf);
+        } else {
+            for (size_t i = 0; i < g_favorites.size();) {
+                if (g_favorites[i].cls == g_vehicleClassIndex && g_favorites[i].model == model)
+                    g_favorites.erase(g_favorites.begin() + static_cast<std::ptrdiff_t>(i));
+                else
+                    ++i;
+            }
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Removed from favorites: %s.", disp);
+            setStatus(buf);
+        }
+        rebuildSpawnLists();
     }
 }
 
@@ -1744,6 +2150,7 @@ void onChoiceChanged(const MenuItem& it) {
         setStatus(buf);
     } else if (it.choice == &g_vehicleClassIndex) {
         g_vehicleIndex = 0;
+        syncCurrentFavorite();
         const VehClass& c = currentVehicleClass();
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Car class: %s (%d).", c.name, c.count);
@@ -1751,8 +2158,37 @@ void onChoiceChanged(const MenuItem& it) {
     } else if (it.choice == &g_vehicleIndex) {
         const VehClass& c = currentVehicleClass();
         if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) g_vehicleIndex = 0;
+        syncCurrentFavorite();
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "Selected vehicle: %s.", c.names[g_vehicleIndex]);
+        std::snprintf(buf, sizeof(buf), "Selected vehicle: %s.", carDisplayName(g_vehicleClassIndex, g_vehicleIndex));
+        setStatus(buf);
+    } else if (it.choice == &g_historyIndex) {
+        if (!g_history.empty()) {
+            const CarRef& r = g_history[g_historyIndex % static_cast<int>(g_history.size())];
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Recent: %s.", carDisplayName(r.cls, findCarIndex(r.cls, r.model.c_str())));
+            setStatus(buf);
+        }
+    } else if (it.choice == &g_favoriteIndex) {
+        if (!g_favorites.empty()) {
+            const CarRef& r = g_favorites[g_favoriteIndex % static_cast<int>(g_favorites.size())];
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Favorite: %s.",
+                          carDisplayName(r.cls, findCarIndex(r.cls, r.model.c_str())));
+            setStatus(buf);
+        }
+    } else if (it.choice == &g_searchIndex) {
+        if (!g_searchResults.empty()) {
+            const CarRef& r = g_searchResults[g_searchIndex % static_cast<int>(g_searchResults.size())];
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "Search match: %s.",
+                          carDisplayName(r.cls, findCarIndex(r.cls, r.model.c_str())));
+            setStatus(buf);
+        }
+    } else if (it.choice == &g_presetSlot) {
+        if (g_presetSlot < 0 || g_presetSlot >= kPresetCount) g_presetSlot = 0;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Preset slot: %s.", kPresetSlotNames[g_presetSlot]);
         setStatus(buf);
     } else if (it.choice == &g_wantedLevel) {
         Entity ped = game::playerPed();
@@ -1918,6 +2354,18 @@ void useItem(MenuItem& it, int adjust) {
             actSpawn();  // Enter / A on Car spawns the shown car
             return;
         }
+        if (adjust == 0 && it.choice == &g_historyIndex) {
+            actSpawnHistory();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_favoriteIndex) {
+            actSpawnFavorite();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_searchIndex) {
+            actSpawnSearch();
+            return;
+        }
         *it.choice = (*it.choice + (adjust < 0 ? oc - 1 : 1)) % oc;
         onChoiceChanged(it);
         saveSettings();
@@ -1958,7 +2406,10 @@ void processKeys() {
                     g_textMode = false;
                     char typed[64];
                     std::snprintf(typed, sizeof(typed), "%s", g_textBuf);
-                    spawnModelNow(typed, typed);
+                    if (g_textKind == 2)
+                        applyCarSearch(typed);
+                    else
+                        spawnModelNow(typed, typed);
                 }
                 continue;
             }
@@ -1966,6 +2417,7 @@ void processKeys() {
             if (vk >= 'A' && vk <= 'Z') c = static_cast<char>(vk - 'A' + 'a');
             else if (vk >= '0' && vk <= '9') c = static_cast<char>(vk);
             else if (vk == '_') c = '_';
+            else if (vk == VK_SPACE && g_textKind == 2) c = ' ';
             if (c && g_textLen < 47) {
                 g_textBuf[g_textLen++] = c;
                 g_textBuf[g_textLen] = '\0';

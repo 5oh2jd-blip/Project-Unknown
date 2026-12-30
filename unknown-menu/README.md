@@ -38,7 +38,7 @@ SDK in `sdk\vicehook` (copied from the old project) and MSVC.
 VISE loads its `xinput1_4.dll` proxy from the folder with `larp.exe`. In
 larp-more-better 0.9.x that is the game folder, not `bin\`.
 
-Use VISE 1.2.1 or later. The money options call VISE's own natives
+Use VISE 1.2.1 or later (tested with VISE 1.2.2). The money options call VISE's own natives
 `VISE::_ADD_CASH` and `VISE::_BANK_DEBIT` (added in VISE 1.2.0).
 
 1. Copy these files from `bin\` of the VISE install into the game folder
@@ -306,4 +306,13 @@ helper scripts for this game build.
 
 ## Version 0.9.39 (Trailers & Trains category)
 - New: The Vehicle > SPAWN Car Class list has a Trailers & Trains category with all 35 trailer and train models. Trailer names from Real Car Logos now show in the spawner.
+- Screen Effect options are unchanged in this version.
+
+## Version 0.9.40 (spawner upgrades)
+- New: Search Car by Name finds cars across every class by car name or model name, with the Real Car Logos names when that mod is installed.
+- New: Search Result, Favorite Car and Recent Car spawn on Enter, like Car.
+- New: Favorite Current Car adds or removes the selected car. Up to 20 favorites are saved in settings.ini.
+- New: Preset Slot (1 to 3), Save Spawn Preset and Spawn Preset save a car and the four spawn toggles, and spawn it later.
+- New: Recent Car keeps the last 8 spawned cars. Spawn Random Car spawns any car from the full list.
+- Updated: Built and checked with VISE 1.2.2 (ABI and APIs unchanged; no menu rebuild needed for 1.2.2 itself).
 - Screen Effect options are unchanged in this version.

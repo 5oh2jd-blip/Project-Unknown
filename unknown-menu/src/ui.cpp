@@ -26,6 +26,7 @@ extern int g_inputKind;
 extern bool g_textMode;
 extern char g_textBuf[64];
 extern int g_textLen;
+extern int g_textKind;
 
 namespace ui {
 namespace {
@@ -889,8 +890,9 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     textFit("Project Unknown " PU_VERSION, rx + rw, footerTop + 0.0300f * S, 0.0068f * S, rw * 0.34f,
             C_MUTED, 2);
 
-    // Model name entry popup (Spawn by Model Name).
+    // Text entry popup (Spawn by Model Name / Search Car by Name).
     if (g_textMode) {
+        const bool search = (g_textKind == 2);
         const float bw = rw;
         const float bh = 0.0560f * S;
         const float bx = rx;
@@ -902,16 +904,16 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         drawRect(bx, by, ft, bh, accent);
         drawRect(bx + bw - ft, by, ft, bh, accent);
         drawRect(bx, by, bw, bh, 0x0A0A0A88);
-        textFit("SPAWN BY MODEL NAME", bx + 0.006f * S, by + 0.0052f * S, 0.0088f * S, bw - 0.012f * S,
-                accent, 0);
+        textFit(search ? "SEARCH CAR BY NAME" : "SPAWN BY MODEL NAME", bx + 0.006f * S, by + 0.0052f * S, 0.0088f * S,
+                bw - 0.012f * S, accent, 0);
         char shown[80];
         if (g_textLen > 0) std::snprintf(shown, sizeof(shown), "%s_", g_textBuf);
-        else std::snprintf(shown, sizeof(shown), "(type model name)");
+        else std::snprintf(shown, sizeof(shown), "%s", search ? "(type part of a car name)" : "(type model name)");
         const float avail = bw - 0.012f * S;
         const float size = fitSize(shown, 0.0130f * S, avail);
         textFit(shown, bx + 0.006f * S, by + 0.0180f * S, size, avail, g_textLen > 0 ? C_TEXT : C_MUTED, 0);
-        textFit("Enter Spawn   Bksp Delete   Esc Cancel", bx + 0.006f * S, by + 0.0410f * S, 0.0068f * S,
-                avail, C_DIM, 0);
+        textFit(search ? "Enter Search   Bksp Delete   Esc Cancel" : "Enter Spawn   Bksp Delete   Esc Cancel",
+                bx + 0.006f * S, by + 0.0410f * S, 0.0068f * S, avail, C_DIM, 0);
     }
     }  // if (st.open)
 
