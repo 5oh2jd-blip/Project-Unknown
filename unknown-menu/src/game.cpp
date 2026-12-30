@@ -1270,4 +1270,148 @@ bool teleportToPos(Vector3 p) {
     return true;
 }
 
+// ---- Player, vehicle and world extras (hashes from profiles/natives.1.0.2.1.json) ----
+constexpr uint64_t N_EXPLOSIVE_AMMO_CHEAT = 0xFC2FB742A0E6A6F3ULL;
+constexpr uint64_t N_FORCE_PLAYER_CHEAT_FLAG = 0x080FFE81EDA3499EULL;
+constexpr uint64_t N_DAMAGE_MODIFIER_FOR_TYPE = 0x382010F8E2E729CBULL;
+constexpr uint64_t N_VEHICLE_FULLBEAM = 0x9408EC238C9C66B2ULL;
+constexpr uint64_t N_VEHICLE_SPECIAL_LIGHTS = 0x1B9107B9A2DDFF65ULL;
+constexpr uint64_t N_VEHICLE_ALL_LIGHTS_ON = 0x330984446DA4D737ULL;
+constexpr uint64_t N_VEHICLE_INDICATOR_LIGHTS = 0x1561A233A564614AULL;
+constexpr uint64_t N_WIND_SPEED = 0x23FB56602FF3D27DULL;
+constexpr uint64_t N_SET_PUDDLE_OVERRIDE = 0x6A9F030D8D984D25ULL;
+constexpr uint64_t N_CLEAR_PUDDLE_OVERRIDE = 0x3A56D3FE817FF82FULL;
+constexpr uint64_t N_REMOVE_WETNESS = 0x35DECF1A3B15507BULL;
+constexpr uint64_t N_OCEAN_BEAUFORT = 0x077EC09603F21411ULL;
+constexpr uint64_t N_CLEAR_AREA = 0x15882A4EC477D569ULL;
+constexpr uint64_t N_CLEAR_AREA_OF_PEDS = 0x13EF4B1E67AE2185ULL;
+
+void setExplosiveAmmo(bool on) {
+    if (!nativeExists(N_EXPLOSIVE_AMMO_CHEAT)) return;
+    callNative<void>(N_EXPLOSIVE_AMMO_CHEAT, static_cast<uint32_t>(0), on);
+}
+
+void setFireAmmo(bool on) {
+    if (!nativeExists(N_FORCE_PLAYER_CHEAT_FLAG)) return;
+    callNative<void>(N_FORCE_PLAYER_CHEAT_FLAG, static_cast<uint32_t>(0), on);
+}
+
+void setOutgoingDamage(Entity ped, float mult) {
+    if (!exists(ped) || !nativeExists(N_DAMAGE_MODIFIER_FOR_TYPE)) return;
+    for (int type = 0; type <= 18; ++type)
+        callNative<void>(N_DAMAGE_MODIFIER_FOR_TYPE, ped, type, mult);
+}
+
+void hornBoostTick(Entity veh, bool on, float dt) {
+    if (!on || !exists(veh) || dt <= 0.0f) return;
+    if (!keyIsDown('E')) return;
+    if (callNative<bool>(N_IS_ENTITY_IN_AIR, veh)) return;
+    const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, veh, false);
+    const Vector3 fw = callNative<Vector3>(N_GET_ENTITY_FORWARD_VECTOR, veh);
+    float fwd = v.x * fw.x + v.y * fw.y;
+    if (fwd < 0.0f) fwd = 0.0f;
+    const float cap = 68.0f;
+    float target = fwd + 34.0f * dt;
+    if (target > cap) target = cap;
+    if (target <= fwd + 0.01f) return;
+    callNative<void>(N_SET_VEHICLE_FORWARD_SPEED, veh, target, false);
+}
+
+void highBeamTick(Entity veh, bool on) {
+    static Entity s_veh{};
+    if (!nativeExists(N_VEHICLE_FULLBEAM)) return;
+    if (!on) {
+        if (exists(s_veh)) callNative<void>(N_VEHICLE_FULLBEAM, s_veh, false);
+        s_veh = {};
+        return;
+    }
+    if (!exists(veh)) return;
+    if (veh != s_veh) {
+        if (exists(s_veh)) callNative<void>(N_VEHICLE_FULLBEAM, s_veh, false);
+        s_veh = veh;
+    }
+    callNative<void>(N_VEHICLE_FULLBEAM, veh, true);
+}
+
+void lightShowTick(Entity veh, bool on, float dt) {
+    static Entity s_veh{};
+    static bool s_active = false;
+    static float s_t = 0.0f;
+    static bool s_phase = false;
+    auto offVeh = [](Entity v) {
+        if (!exists(v)) return;
+        if (nativeExists(N_VEHICLE_SPECIAL_LIGHTS)) callNative<void>(N_VEHICLE_SPECIAL_LIGHTS, v, false);
+        if (nativeExists(N_VEHICLE_FULLBEAM)) callNative<void>(N_VEHICLE_FULLBEAM, v, false);
+        if (nativeExists(N_VEHICLE_ALL_LIGHTS_ON)) callNative<void>(N_VEHICLE_ALL_LIGHTS_ON, v, false);
+        if (nativeExists(N_VEHICLE_INDICATOR_LIGHTS)) {
+            callNative<void>(N_VEHICLE_INDICATOR_LIGHTS, v, true, false);
+            callNative<void>(N_VEHICLE_INDICATOR_LIGHTS, v, false, false);
+        }
+    };
+    if (!on) {
+        if (s_active && exists(s_veh)) offVeh(s_veh);
+        s_active = false;
+        s_veh = {};
+        s_t = 0.0f;
+        s_phase = false;
+        return;
+    }
+    if (!exists(veh)) return;
+    if (!s_active || veh != s_veh) {
+        if (s_active && exists(s_veh)) offVeh(s_veh);
+        s_veh = veh;
+        s_active = true;
+        s_t = 0.0f;
+        s_phase = false;
+        if (nativeExists(N_VEHICLE_SPECIAL_LIGHTS)) callNative<void>(N_VEHICLE_SPECIAL_LIGHTS, veh, true);
+        if (nativeExists(N_VEHICLE_FULLBEAM)) callNative<void>(N_VEHICLE_FULLBEAM, veh, true);
+        if (nativeExists(N_VEHICLE_ALL_LIGHTS_ON)) callNative<void>(N_VEHICLE_ALL_LIGHTS_ON, veh, false);
+    }
+    s_t += dt;
+    if (s_t < 0.22f) return;
+    s_t = 0.0f;
+    s_phase = !s_phase;
+    if (nativeExists(N_VEHICLE_FULLBEAM)) callNative<void>(N_VEHICLE_FULLBEAM, veh, s_phase);
+    if (nativeExists(N_VEHICLE_INDICATOR_LIGHTS)) {
+        callNative<void>(N_VEHICLE_INDICATOR_LIGHTS, veh, true, s_phase);
+        callNative<void>(N_VEHICLE_INDICATOR_LIGHTS, veh, false, !s_phase);
+    }
+}
+
+void setWindSpeed(float mps) {
+    if (nativeExists(N_WIND_SPEED)) callNative<void>(N_WIND_SPEED, mps);
+}
+
+void setPuddleOverride(float level) {
+    if (level < 0.0f) {
+        if (nativeExists(N_CLEAR_PUDDLE_OVERRIDE)) callNative<void>(N_CLEAR_PUDDLE_OVERRIDE);
+        return;
+    }
+    if (nativeExists(N_SET_PUDDLE_OVERRIDE)) callNative<void>(N_SET_PUDDLE_OVERRIDE, level);
+    if (level <= 0.001f && nativeExists(N_REMOVE_WETNESS)) callNative<void>(N_REMOVE_WETNESS);
+}
+
+void setOceanBeaufort(int scale, bool immediate) {
+    if (!nativeExists(N_OCEAN_BEAUFORT)) return;
+    if (scale < -1) scale = -1;
+    if (scale > 12) scale = 12;
+    callNative<void>(N_OCEAN_BEAUFORT, scale, immediate);
+}
+
+bool clearAreaNearPlayer(float radius) {
+    Entity ped = playerPed();
+    if (!exists(ped) || !nativeExists(N_CLEAR_AREA)) return false;
+    const Vector3 p = coords(ped);
+    callNative<void>(N_CLEAR_AREA, p, radius, static_cast<uint64_t>(0));
+    return true;
+}
+
+bool clearPedsNearPlayer(float radius) {
+    Entity ped = playerPed();
+    if (!exists(ped) || !nativeExists(N_CLEAR_AREA_OF_PEDS)) return false;
+    const Vector3 p = coords(ped);
+    callNative<void>(N_CLEAR_AREA_OF_PEDS, p, radius, false, false, false);
+    return true;
+}
+
 }  // namespace game

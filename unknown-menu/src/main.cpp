@@ -131,6 +131,15 @@ bool g_explosionproof = false;
 bool g_meleeproof = false;
 bool g_lockDoors = false;
 bool g_autoFlip = false;
+bool g_explosiveAmmo = false;
+bool g_fireAmmo = false;
+bool g_oneHitKill = false;
+bool g_highBeams = false;
+bool g_lightShow = false;
+bool g_hornBoost = false;
+int g_windIndex = 0;
+int g_puddleIndex = 0;
+int g_oceanIndex = 0;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -368,7 +377,7 @@ const char* const* byteOptions(int* count) {
 }
 
 const char* const kWeatherNames[] = {"Extrasunny", "Clear", "Clouds", "Overcast", "Rain",
-                                     "Thunder", "Foggy", "Smog", "Hurricane"};
+                                     "Thunder", "Foggy", "Smog", "Hurricane", "Blizzard"};
 constexpr int kWeatherCount = static_cast<int>(sizeof(kWeatherNames) / sizeof(kWeatherNames[0]));
 
 const char* const kTimeNames[] = {"05:00", "08:00", "12:00", "16:00", "19:00", "22:00", "01:00"};
@@ -387,6 +396,18 @@ constexpr int kSpeedUnitCount = 3;
 
 const char* const kAutoSpeedNames[] = {"60 km/h", "90 km/h", "120 km/h", "160 km/h"};
 const float kAutoSpeedVals[] = {16.67f, 25.0f, 33.33f, 44.44f};
+
+const char* const kWindNames[] = {"Natural", "Calm", "Light", "Strong", "Gale"};
+const float kWindVals[] = {-1.0f, 0.0f, 3.0f, 9.0f, 20.0f};
+constexpr int kWindCount = 5;
+
+const char* const kPuddleNames[] = {"Natural", "Dry", "Damp", "Wet"};
+const float kPuddleVals[] = {-1.0f, 0.0f, 0.35f, 0.85f};
+constexpr int kPuddleCount = 4;
+
+const char* const kOceanNames[] = {"Natural", "Calm", "Rough", "Storm"};
+const int kOceanVals[] = {-1, 0, 6, 11};
+constexpr int kOceanCount = 4;
 constexpr int kAutoSpeedCount = 4;
 
 const char* const kStarNames[] = {"0 Stars", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars", "6 Stars"};
@@ -641,7 +662,16 @@ void saveSettings() {
                  "ui_r=%d\n"
                  "ui_g=%d\n"
                  "ui_b=%d\n"
-                 "ui_transparency=%d\n",
+                 "ui_transparency=%d\n"
+                 "explosive_ammo=%d\n"
+                 "fire_ammo=%d\n"
+                 "one_hit_kill=%d\n"
+                 "high_beams=%d\n"
+                 "light_show=%d\n"
+                 "horn_boost=%d\n"
+                 "wind=%d\n"
+                 "puddle=%d\n"
+                 "ocean=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -662,7 +692,9 @@ void saveSettings() {
                  g_bulletproof ? 1 : 0, g_fireproof ? 1 : 0, g_explosionproof ? 1 : 0, g_meleeproof ? 1 : 0,
                  g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
-                 g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
+                 g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex,
+                 g_explosiveAmmo ? 1 : 0, g_fireAmmo ? 1 : 0, g_oneHitKill ? 1 : 0, g_highBeams ? 1 : 0,
+                 g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex);
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -781,6 +813,15 @@ void loadSettings() {
         else if (std::strcmp(key, "meleeproof") == 0) g_meleeproof = value != 0;
         else if (std::strcmp(key, "lock_doors") == 0) g_lockDoors = value != 0;
         else if (std::strcmp(key, "auto_flip") == 0) g_autoFlip = value != 0;
+        else if (std::strcmp(key, "explosive_ammo") == 0) g_explosiveAmmo = value != 0;
+        else if (std::strcmp(key, "fire_ammo") == 0) g_fireAmmo = value != 0;
+        else if (std::strcmp(key, "one_hit_kill") == 0) g_oneHitKill = value != 0;
+        else if (std::strcmp(key, "high_beams") == 0) g_highBeams = value != 0;
+        else if (std::strcmp(key, "light_show") == 0) g_lightShow = value != 0;
+        else if (std::strcmp(key, "horn_boost") == 0) g_hornBoost = value != 0;
+        else if (std::strcmp(key, "wind") == 0) g_windIndex = value;
+        else if (std::strcmp(key, "puddle") == 0) g_puddleIndex = value;
+        else if (std::strcmp(key, "ocean") == 0) g_oceanIndex = value;
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
@@ -824,6 +865,9 @@ void loadSettings() {
     if (g_pedsIndex < 0 || g_pedsIndex >= kDensityCount) g_pedsIndex = 4;
     if (g_speedUnitIndex < 0 || g_speedUnitIndex >= kSpeedUnitCount) g_speedUnitIndex = 0;
     if (g_autoSpeedIndex < 0 || g_autoSpeedIndex >= kAutoSpeedCount) g_autoSpeedIndex = 1;
+    if (g_windIndex < 0 || g_windIndex >= kWindCount) g_windIndex = 0;
+    if (g_puddleIndex < 0 || g_puddleIndex >= kPuddleCount) g_puddleIndex = 0;
+    if (g_oceanIndex < 0 || g_oceanIndex >= kOceanCount) g_oceanIndex = 0;
     if (g_screenEffectIndex < 0 || g_screenEffectIndex >= kEffectCount) g_screenEffectIndex = 0;
     if (g_presetSlot < 0 || g_presetSlot >= kPresetCount) g_presetSlot = 0;
     g_searchResults.clear();
@@ -1447,6 +1491,14 @@ void actTeleportSpace() {
     setStatus(game::teleportToPos(p) ? "Teleported to 4000 m." : "No player.");
 }
 
+void actClearArea() {
+    setStatus(game::clearAreaNearPlayer(100.0f) ? "Cleared traffic and peds within 100 m." : "No player.");
+}
+
+void actClearPeds() {
+    setStatus(game::clearPedsNearPlayer(100.0f) ? "Cleared peds within 100 m." : "No player.");
+}
+
 void recoilApply(Entity ped);
 void recoilClear();
 void applyEffect(bool announce);
@@ -1520,6 +1572,23 @@ void actResetToggles() {
     g_noRestrictedAreas = g_bulletproofTyres = g_blackout = false;
     g_bulletproof = g_fireproof = g_explosionproof = g_meleeproof = false;
     g_lockDoors = g_autoFlip = false;
+    if (g_explosiveAmmo) game::setExplosiveAmmo(false);
+    g_explosiveAmmo = false;
+    if (g_fireAmmo) game::setFireAmmo(false);
+    g_fireAmmo = false;
+    if (g_oneHitKill && game::exists(ped)) game::setOutgoingDamage(ped, 1.0f);
+    g_oneHitKill = false;
+    if (g_highBeams) game::highBeamTick(veh, false);
+    g_highBeams = false;
+    if (g_lightShow) game::lightShowTick(veh, false, 0.0f);
+    g_lightShow = false;
+    g_hornBoost = false;
+    g_windIndex = 0;
+    game::setWindSpeed(-1.0f);
+    g_puddleIndex = 0;
+    game::setPuddleOverride(-1.0f);
+    g_oceanIndex = 0;
+    game::setOceanBeaufort(-1, true);
     if (game::exists(ped)) {
         game::setPedConfigFlag(ped, 211, true);
         game::setPedConfigFlag(ped, 209, false);
@@ -1552,6 +1621,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
         page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
         page.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
+        page.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
+        page.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
+        page.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
         page.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
         page.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
         page.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
@@ -1684,6 +1756,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Siren Stops Traffic", &g_sirenTraffic));
         page.items.push_back(MenuItem::makeToggle("Unlimited Nitrous", &g_nitrous));
         page.items.push_back(MenuItem::makeToggle("Rainbow Paint", &g_rainbowPaint));
+        page.items.push_back(MenuItem::makeToggle("High Beams", &g_highBeams));
+        page.items.push_back(MenuItem::makeToggle("Light Show", &g_lightShow));
+        page.items.push_back(MenuItem::makeToggle("Horn Boost (Hold E)", &g_hornBoost));
         vehicle.pages.push_back(page);
     }
     {
@@ -1728,6 +1803,11 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
     world.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
     world.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
+    world.items.push_back(MenuItem::makeChoice("Wind", &g_windIndex, kWindNames, kWindCount));
+    world.items.push_back(MenuItem::makeChoice("Puddles (Wet Roads)", &g_puddleIndex, kPuddleNames, kPuddleCount));
+    world.items.push_back(MenuItem::makeChoice("Ocean Waves", &g_oceanIndex, kOceanNames, kOceanCount));
+    world.items.push_back(MenuItem::makeAction("Clear Area (100 m)", actClearArea));
+    world.items.push_back(MenuItem::makeAction("Clear Nearby Peds", actClearPeds));
     world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
     world.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
     g_menu.push_back(world);
@@ -2094,6 +2174,26 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_noRandomPolice) {
         game::setRandomPolice(on);
         setStatus(on ? "No random police on." : "No random police off.");
+    } else if (it.toggle == &g_explosiveAmmo) {
+        game::setExplosiveAmmo(on);
+        appendLog(on ? "ammo: explosive on" : "ammo: explosive off");
+        setStatus(on ? "Explosive Ammo on." : "Explosive Ammo off.");
+    } else if (it.toggle == &g_fireAmmo) {
+        game::setFireAmmo(on);
+        appendLog(on ? "ammo: fire on" : "ammo: fire off");
+        setStatus(on ? "Fire Ammo on." : "Fire Ammo off.");
+    } else if (it.toggle == &g_oneHitKill) {
+        Entity p = game::playerPed();
+        if (game::exists(p)) game::setOutgoingDamage(p, on ? 100.0f : 1.0f);
+        setStatus(on ? "One-Hit Kill on." : "One-Hit Kill off.");
+    } else if (it.toggle == &g_highBeams) {
+        if (!on) game::highBeamTick(game::playerVehicle(), false);
+        setStatus(on ? "High Beams on." : "High Beams off.");
+    } else if (it.toggle == &g_lightShow) {
+        if (!on) game::lightShowTick(game::playerVehicle(), false, 0.0f);
+        setStatus(on ? "Light Show on." : "Light Show off.");
+    } else if (it.toggle == &g_hornBoost) {
+        setStatus(on ? "Horn Boost on. Hold E (horn) to boost." : "Horn Boost off.");
     } else if (it.toggle == &g_favoriteCurrent) {
         const VehClass& c = currentVehicleClass();
         if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
@@ -2142,6 +2242,21 @@ void onChoiceChanged(const MenuItem& it) {
         game::setWeather(name);
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Weather: %s.", name);
+        setStatus(buf);
+    } else if (it.choice == &g_windIndex) {
+        game::setWindSpeed(kWindVals[g_windIndex]);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Wind: %s.", kWindNames[g_windIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_puddleIndex) {
+        game::setPuddleOverride(kPuddleVals[g_puddleIndex]);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Puddles: %s.", kPuddleNames[g_puddleIndex]);
+        setStatus(buf);
+    } else if (it.choice == &g_oceanIndex) {
+        game::setOceanBeaufort(kOceanVals[g_oceanIndex], true);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Ocean waves: %s.", kOceanNames[g_oceanIndex]);
         setStatus(buf);
     } else if (it.choice == &g_timeIndex) {
         game::setClock(kTimeHours[g_timeIndex], 0);
@@ -2594,6 +2709,9 @@ void tickApply() {
         game::setBlackoutTimecycle(true);        // holds light timecycle values at zero (once)
     }
     game::autoFlipTick(tuneVeh, g_autoFlip);
+    game::highBeamTick(tuneVeh, g_highBeams && !g_lightShow);
+    game::lightShowTick(tuneVeh, g_lightShow, dt);
+    game::hornBoostTick(tuneVeh, g_hornBoost, dt);
     {
         static Entity s_lockVeh{};
         if (g_lockDoors) {
@@ -2675,6 +2793,12 @@ void tickApply() {
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
         if (g_noRecoil) recoilApply(ped);
+        if (g_explosiveAmmo) game::setExplosiveAmmo(true);
+        if (g_fireAmmo) game::setFireAmmo(true);
+        if (g_oneHitKill) game::setOutgoingDamage(ped, 100.0f);
+        if (g_windIndex != 0) game::setWindSpeed(kWindVals[g_windIndex]);
+        if (g_puddleIndex != 0) game::setPuddleOverride(kPuddleVals[g_puddleIndex]);
+        if (g_oceanIndex != 0) game::setOceanBeaufort(kOceanVals[g_oceanIndex], false);
         if (g_noRestrictedAreas) game::clearAmbientBlockingSpheres();
         if (g_screenEffectIndex > 0 && !g_effectApplied && now >= g_effectNext) {
             g_effectNext = now + 2000;
@@ -2800,6 +2924,12 @@ void initOnce() {
     if (g_blackout) game::disableFarArtificialLights(true);
     if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
     if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
+    game::setExplosiveAmmo(g_explosiveAmmo);
+    game::setFireAmmo(g_fireAmmo);
+    if (g_oneHitKill) game::setOutgoingDamage(ped, 100.0f);
+    game::setWindSpeed(kWindVals[g_windIndex]);
+    game::setPuddleOverride(kPuddleVals[g_puddleIndex]);
+    game::setOceanBeaufort(kOceanVals[g_oceanIndex], true);
 
     char msg[160];
     std::snprintf(msg, sizeof(msg), "init: ped=%d playerPedHash=%d weather=%d vehicle=%d keyImports=%d",

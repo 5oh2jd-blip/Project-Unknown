@@ -106,6 +106,19 @@ void setRandomPolice(bool on);
 void applyDensity(float trafficMult, float pedMult);
 bool teleportToPos(Vector3 p);
 
+// Batch: player, vehicle and world extras.
+void setExplosiveAmmo(bool on);
+void setFireAmmo(bool on);
+void setOutgoingDamage(Entity ped, float mult);
+void hornBoostTick(Entity veh, bool on, float dt);
+void highBeamTick(Entity veh, bool on);
+void lightShowTick(Entity veh, bool on, float dt);
+void setWindSpeed(float mps);
+void setPuddleOverride(float level);
+void setOceanBeaufort(int scale, bool immediate);
+bool clearAreaNearPlayer(float radius);
+bool clearPedsNearPlayer(float radius);
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

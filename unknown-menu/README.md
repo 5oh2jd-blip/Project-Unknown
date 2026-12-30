@@ -316,3 +316,13 @@ helper scripts for this game build.
 - New: Recent Car keeps the last 8 spawned cars. Spawn Random Car spawns any car from the full list.
 - Updated: Built and checked with VISE 1.2.2 (ABI and APIs unchanged; no menu rebuild needed for 1.2.2 itself).
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.41 (player, vehicle and world options)
+- New Player > MAIN toggles: Explosive Ammo and Fire Ammo give special bullets while your gun fires. One-Hit Kill makes your shots deal heavy damage.
+- New Vehicle > MODS toggles: High Beams, Light Show (flashing hazard lights and high beams) and Horn Boost (hold E to boost forward, up to about 245 km/h).
+- New World choices: Wind (Natural, Calm, Light, Strong, Gale), Puddles (Natural, Dry, Damp, Wet) and Ocean Waves (Natural, Calm, Rough, Storm).
+- New World actions: Clear Area (100 m) removes nearby traffic and peds. Clear Nearby Peds removes nearby peds only.
+- New Weather option: Blizzard.
+- All new toggles and choices are saved in settings.ini.
+- Screen Effect options are unchanged in this version.
+
