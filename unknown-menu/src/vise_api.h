@@ -17,4 +17,24 @@ bool pushTimecycleModifier(uint64_t ownerId, const char* modifierName, const cha
                            float fadeSeconds);
 uint32_t clearTimecycleOwner(uint64_t ownerId);
 
+// ---- VISE GameUI phone app -------------------------------------------------
+struct PhoneRect {
+    float x = 0.775f;
+    float y = 0.445f;
+    float w = 0.175f;
+    float h = 0.485f;
+};
+
+void setLogSink(void (*fn)(const char*));
+
+// Registers the Project Unknown tile on the game phone home grid. Keeps the PU
+// icon tinted with accentRgb. Returns true once the app has an id.
+bool phoneAppEnsure(uint32_t accentRgb, uint32_t* outId);
+void phoneAppSetAccent(uint32_t accentRgb);
+// Returns the app id when the player launched our phone tile, else 0.
+uint32_t phoneAppPollOpened();
+bool phoneIsOpen();
+bool phoneOverlaySet(bool active);
+PhoneRect phoneScreenRect();
+
 }  // namespace puapi

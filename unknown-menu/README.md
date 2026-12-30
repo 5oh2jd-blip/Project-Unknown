@@ -270,3 +270,10 @@ helper scripts for this game build.
 
 ## Version 0.9.28 (phone logo)
 - New: The Phone Menu now has a custom "PU" logo badge in the header. It uses the Craze font and draws in the current menu theme color, so it changes with the theme (including a custom color). The phone header now shows the logo on the left with the page title and subtitle on the right.
+## Version 0.9.29 (in-game phone app)
+- New: Project Unknown is now a real app on the game phone home screen, with a PU icon and the label "Project Unknown".
+- Tap the app on the phone to open it inside the game phone. It fills the phone screen and gives you the complete menu, so you can use every option without F2. The phone app and the F2 menu use the same state and always stay in sync.
+- In the app: W/S or D-pad to move, A/D or Left/Right to change values, Enter or A to use, Backspace or B to go back. Backspace, Esc or B on the first page closes the app and returns to the phone home. F2 still opens the F2 menu at any time.
+- The app icon and the app screen use the current menu theme color.
+- Removed: the old Phone Menu overlay, the F3 key, the LB + Y combo and the SYSTEM > MAIN > Phone Menu setting. The old `phone_menu` line in `settings.ini` is ignored.
+- Screen Effect options are unchanged in this version.

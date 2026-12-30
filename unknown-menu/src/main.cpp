@@ -128,8 +128,10 @@ bool g_explosionproof = false;
 bool g_meleeproof = false;
 bool g_lockDoors = false;
 bool g_autoFlip = false;
-bool g_phoneOpen = false;   // phone-style menu overlay (F3)
-int g_activeUi = 0;         // 0 = F2 menu, 1 = phone menu
+bool g_phoneOpen = false;   // in-game phone app screen open
+int g_activeUi = 0;         // 0 = F2 menu, 1 = phone app
+ULONGLONG g_phoneBlockUntil = 0;
+ULONGLONG g_phoneClosedAt = 0;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -437,7 +439,6 @@ void saveSettings() {
                  "meleeproof=%d\n"
                  "lock_doors=%d\n"
                  "auto_flip=%d\n"
-                 "phone_menu=%d\n"
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
@@ -464,7 +465,7 @@ void saveSettings() {
                  g_screenEffectIndex, g_neverDrown ? 1 : 0, g_noCriticalHits ? 1 : 0, g_sprintIndoors ? 1 : 0,
                  g_noRestrictedAreas ? 1 : 0, g_bulletproofTyres ? 1 : 0, g_blackout ? 1 : 0,
                  g_bulletproof ? 1 : 0, g_fireproof ? 1 : 0, g_explosionproof ? 1 : 0, g_meleeproof ? 1 : 0,
-                 g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0, g_phoneOpen ? 1 : 0,
+                 g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
     std::fclose(f);
@@ -569,7 +570,6 @@ void loadSettings() {
         else if (std::strcmp(key, "meleeproof") == 0) g_meleeproof = value != 0;
         else if (std::strcmp(key, "lock_doors") == 0) g_lockDoors = value != 0;
         else if (std::strcmp(key, "auto_flip") == 0) g_autoFlip = value != 0;
-        else if (std::strcmp(key, "phone_menu") == 0) g_phoneOpen = value != 0;
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
@@ -1329,7 +1329,6 @@ void buildMenu() {
         MenuPage page;
         page.name = "MAIN";
         page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
-        page.items.push_back(MenuItem::makeToggle("Phone Menu (F3)", &g_phoneOpen));
         page.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
         page.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
         page.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
@@ -1645,13 +1644,6 @@ void onToggleChanged(const MenuItem& it, bool on) {
         Entity v = game::playerVehicle();
         if (game::exists(v)) game::setVehicleTyresCanBurst(v, !on);
         setStatus(on ? "Bulletproof Tyres on." : "Bulletproof Tyres off.");
-    } else if (it.toggle == &g_phoneOpen) {
-        if (on) {
-            if (!g_state.open) g_activeUi = 1;
-        } else if (g_state.open) {
-            g_activeUi = 0;
-        }
-        setStatus(on ? "Phone Menu on. Press F3 to close." : "Phone Menu off.");
     } else if (it.toggle == &g_blackout) {
         game::disableFarArtificialLights(on);
         game::setBlackoutTimecycle(on);
@@ -1795,12 +1787,11 @@ constexpr uint16_t PAD_LB = 0x0100;
 constexpr uint16_t PAD_RB = 0x0200;
 constexpr uint16_t PAD_A = 0x1000;
 constexpr uint16_t PAD_B = 0x2000;
-constexpr uint16_t PAD_Y = 0x8000;
 constexpr short kStickDead = 16000;
 
 struct PadNav {
     bool up = false, down = false, left = false, right = false;
-    bool a = false, b = false, combo = false, phoneCombo = false;
+    bool a = false, b = false, combo = false;
     ULONGLONG nextUp = 0, nextDown = 0, nextLeft = 0, nextRight = 0;
 };
 PadNav g_pad;
@@ -1840,9 +1831,6 @@ void pollPad() {
     const bool combo = (b & PAD_LB) && (b & PAD_RB);
     if (combo && !g_pad.combo) pushKey(VK_F2);  // LB + RB opens or closes the F2 menu
     g_pad.combo = combo;
-    const bool phoneCombo = (b & PAD_LB) && (b & PAD_Y);
-    if (phoneCombo && !g_pad.phoneCombo) pushKey(VK_F3);  // LB + Y opens or closes the phone menu
-    g_pad.phoneCombo = phoneCombo;
 
     if (!g_state.open && !g_phoneOpen) {
         g_pad.up = g_pad.down = g_pad.left = g_pad.right = false;
@@ -1893,6 +1881,45 @@ void useItem(MenuItem& it, int adjust) {
     }
 }
 
+void closePhoneApp(bool releaseOverlay) {
+    if (!g_phoneOpen) return;
+    g_phoneOpen = false;
+    g_textMode = false;
+    g_phoneBlockUntil = GetTickCount64() + 250;
+    if (releaseOverlay) puapi::phoneOverlaySet(false);
+    if (g_activeUi == 1) g_activeUi = 0;
+    appendLog("phoneapp: closed");
+    setStatus("Project Unknown app closed.");
+}
+
+void phoneAppTick() {
+    const uint32_t accent = ui::accentColor();
+    puapi::phoneAppEnsure(accent, nullptr);
+    if (puapi::phoneAppPollOpened() != 0 && !g_phoneOpen) {
+        g_phoneOpen = true;
+        g_textMode = false;
+        g_state.page = 0;
+        if (!g_state.open) g_activeUi = 1;
+        g_phoneClosedAt = 0;
+        puapi::phoneOverlaySet(true);
+        appendLog("phoneapp: opened from phone");
+        setStatus("Project Unknown ready.");
+    }
+    if (!g_phoneOpen) return;
+    if (puapi::phoneIsOpen()) {
+        g_phoneClosedAt = 0;
+        puapi::phoneOverlaySet(true);
+    } else {
+        const ULONGLONG now = GetTickCount64();
+        if (g_phoneClosedAt == 0) g_phoneClosedAt = now;
+        else if (now - g_phoneClosedAt > 400) {
+            g_phoneClosedAt = 0;
+            closePhoneApp(false);
+            appendLog("phoneapp: hidden because the phone closed");
+        }
+    }
+}
+
 void processKeys() {
     uint32_t vk = 0;
     while (popKey(vk)) {
@@ -1906,19 +1933,6 @@ void processKeys() {
             } else if (g_phoneOpen) {
                 g_activeUi = 1;
             }
-            continue;
-        }
-        if (vk == VK_F3) {
-            g_phoneOpen = !g_phoneOpen;
-            g_textMode = false;
-            if (g_phoneOpen) {
-                if (!g_state.open) g_state.page = 0;
-                g_activeUi = 1;
-                setStatus("Phone menu ready. F3 closes it.");
-            } else if (g_state.open) {
-                g_activeUi = 0;
-            }
-            saveSettings();
             continue;
         }
         if (!g_state.open && !g_phoneOpen) continue;
@@ -1957,19 +1971,14 @@ void processKeys() {
         }
         auto closeActiveUi = [&]() {
             if (g_activeUi == 1 && g_phoneOpen) {
-                g_phoneOpen = false;
-                saveSettings();
+                closePhoneApp(true);
                 if (g_state.open) g_activeUi = 0;
             } else {
                 g_state.open = false;
                 if (g_phoneOpen) g_activeUi = 1;
             }
         };
-        if (vk == VK_ESCAPE) {
-            closeActiveUi();
-            continue;
-        }
-        if (vk == VK_BACK) {
+        auto backPage = [&]() {
             if (g_state.page == 2) {
                 const int c = g_state.cat;
                 g_state.page = (c >= 0 && c < static_cast<int>(g_menu.size()) && !g_menu[c].pages.empty()) ? 1 : 0;
@@ -1978,6 +1987,14 @@ void processKeys() {
             } else {
                 closeActiveUi();
             }
+        };
+        if (vk == VK_ESCAPE) {
+            if (g_activeUi == 1 && g_phoneOpen) backPage();
+            else closeActiveUi();
+            continue;
+        }
+        if (vk == VK_BACK) {
+            backPage();
             continue;
         }
         const int n = static_cast<int>(g_menu.size());
@@ -2276,9 +2293,11 @@ void initOnce() {
     CreateDirectoryW(g_dataDir.c_str(), nullptr);
     g_settingsPath = g_dataDir + L"settings.ini";
     update::init(path, g_dataDir);
+    puapi::setLogSink(appendLog);
 
     loadSettings();
-    g_activeUi = g_phoneOpen ? 1 : 0;
+    g_phoneOpen = false;
+    g_activeUi = 0;
     buildMenu();
     ui::init(g_module);
     inblock::init();
@@ -2319,6 +2338,7 @@ void scriptMain() {
     while (true) {
         pollPad();
         processKeys();
+        phoneAppTick();
         tickApply();
         if (const char* updateMsg = update::tick()) {
             g_updateFound = update::available();
@@ -2326,7 +2346,8 @@ void scriptMain() {
             ui::notice(updateMsg, 9.0f);
         }
         // Keep the game from reading keyboard, pad navigation and mouse while open.
-        const bool uiOpen = g_state.open || g_phoneOpen;
+        const ULONGLONG now = GetTickCount64();
+        const bool uiOpen = g_state.open || g_phoneOpen || now < g_phoneBlockUntil;
         inblock::tick(uiOpen);
         gi::tick(uiOpen);
         if (uiOpen) {
@@ -2335,8 +2356,9 @@ void scriptMain() {
                                                                    VH_PADMASK_RIGHT_STICK);
         }
         const float age = static_cast<float>(GetTickCount64() - g_statusTick) / 1000.0f;
+        const puapi::PhoneRect pr = puapi::phoneScreenRect();
         ui::draw(g_menu, g_state, g_status, age, g_showSpeedo, g_speedMps, g_speedUnitIndex, g_phoneOpen,
-                 g_activeUi == 1);
+                 g_activeUi == 1, pr.x, pr.y, pr.w, pr.h);
         WAIT(0);
     }
 }

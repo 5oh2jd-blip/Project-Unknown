@@ -6,13 +6,23 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <cmath>
+#include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+
+#include "vise_gameui.hpp"
 
 namespace puapi {
 namespace {
 
 constexpr int32_t kOk = 0;
+constexpr vise_status_t VISE_OK = 0;
+constexpr vise_status_t VISE_ERR_INVALID_ARG = 1;
+constexpr vise_status_t VISE_ERR_NOT_SUPPORTED = 3;
+constexpr vise_status_t VISE_ERR_NOT_FOUND = 6;
+constexpr vise_status_t VISE_ERR_UNAVAILABLE = 7;
 
 struct TuningFieldDesc {
     uint32_t size;
@@ -111,6 +121,120 @@ TuningApi g_tuning{};
 TimecycleApi g_tc{};
 bool g_tuningLoaded = false;
 bool g_tcLoaded = false;
+
+// ---- VISE GameUI phone app -------------------------------------------------
+#include "phone_icon.inc"
+
+void (*g_logSink)(const char*) = nullptr;
+using GetGameUiFn = int (*)(void*, uint32_t);
+GetGameUiFn g_getGameUi = nullptr;
+vise_gameui_api_v1 g_gui{};
+bool g_guiTried = false;
+bool g_guiReady = false;
+bool g_guiFailed = false;
+bool g_guiWaitLogged = false;
+uint32_t g_appId = 0;
+uint64_t g_iconKey = 0;
+uint32_t g_iconAccent = 0;
+ULONGLONG g_nextAppTry = 0;
+ULONGLONG g_nextIconTry = 0;
+ULONGLONG g_lastAddLog = 0;
+vise_status_t g_lastAddStatus = 0;
+ULONGLONG g_nextPollLog = 0;
+ULONGLONG g_lastOverlayLog = 0;
+
+void logLine(const char* fmt, ...) {
+    if (!g_logSink) return;
+    char buf[768];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    g_logSink(buf);
+}
+
+bool hasGuiField(size_t offset, size_t size) {
+    return g_guiReady && g_gui.size >= offset + size;
+}
+
+bool ensureGameUi() {
+    if (g_guiReady) return true;
+    if (g_guiFailed) return false;
+    if (!g_core) g_core = GetModuleHandleW(L"vise_core.dll");
+    if (!g_core) return false;
+    if (!g_guiTried) {
+        g_guiTried = true;
+        g_getGameUi = reinterpret_cast<GetGameUiFn>(
+            reinterpret_cast<void*>(GetProcAddress(g_core, "vise_core_get_gameui_api")));
+        if (!g_getGameUi) {
+            logLine("phoneapp: VISE gameui API not found in vise_core.dll");
+            g_guiFailed = true;
+            return false;
+        }
+    }
+    if (!g_getGameUi) return false;
+    std::memset(&g_gui, 0, sizeof(g_gui));
+    const int ok = g_getGameUi(&g_gui, static_cast<uint32_t>(sizeof(g_gui)));
+    if (ok == 0 || g_gui.size < sizeof(uint32_t)) {
+        if (!g_guiWaitLogged) {
+            g_guiWaitLogged = true;
+            logLine("phoneapp: waiting for the VISE gameui table");
+        }
+        return false;
+    }
+    const bool base = g_gui.version == VISE_GAMEUI_API_VERSION && g_gui.available != 0 && g_gui.ctx &&
+                      g_gui.phone_app_add && g_gui.phone_app_poll && g_gui.phone_is_open && g_gui.phone_screen_rect;
+    if (!base) {
+        logLine("phoneapp: VISE gameui phone API unavailable (available=%u version=%u table=%u)", g_gui.available,
+                g_gui.version, g_gui.size);
+        g_guiFailed = true;
+        return false;
+    }
+    g_guiReady = true;
+    const char* status = nullptr;
+    if (g_gui.status) g_gui.status(g_gui.ctx, &status);
+    char shortStatus[260] = {};
+    if (status) std::snprintf(shortStatus, sizeof(shortStatus), "%.250s", status);
+    logLine("phoneapp: VISE gameui ready (table=%u)%s%s", g_gui.size, status ? "; " : "", shortStatus);
+    return true;
+}
+
+void buildPhoneIcon(uint32_t accentRgb, uint8_t* rgba) {
+    const uint8_t tileR = 18, tileG = 18, tileB = 26;
+    const uint8_t accR = static_cast<uint8_t>((accentRgb >> 16) & 0xFFu);
+    const uint8_t accG = static_cast<uint8_t>((accentRgb >> 8) & 0xFFu);
+    const uint8_t accB = static_cast<uint8_t>(accentRgb & 0xFFu);
+    const int count = kPhoneIconSize * kPhoneIconSize;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t mix = kPhoneIconRA[i * 2];
+        const uint32_t inv = 255u - mix;
+        rgba[i * 4 + 0] = static_cast<uint8_t>((tileR * inv + accR * mix) / 255u);
+        rgba[i * 4 + 1] = static_cast<uint8_t>((tileG * inv + accG * mix) / 255u);
+        rgba[i * 4 + 2] = static_cast<uint8_t>((tileB * inv + accB * mix) / 255u);
+        rgba[i * 4 + 3] = kPhoneIconRA[i * 2 + 1];
+    }
+}
+
+bool uploadPhoneIcon(uint32_t accentRgb) {
+    if (!ensureGameUi()) return false;
+    if (!hasGuiField(offsetof(vise_gameui_api_v1, picture_rgba), sizeof(g_gui.picture_rgba)) || !g_gui.picture_rgba)
+        return false;
+    static uint8_t pixels[kPhoneIconSize * kPhoneIconSize * 4];
+    buildPhoneIcon(accentRgb, pixels);
+    uint64_t key = 0;
+    const vise_status_t st = g_gui.picture_rgba(g_gui.ctx, "project_unknown_icon", static_cast<uint32_t>(kPhoneIconSize),
+                                                static_cast<uint32_t>(kPhoneIconSize), pixels, sizeof(pixels), &key);
+    if (st == VISE_OK && key != 0) {
+        g_iconKey = key;
+        g_iconAccent = accentRgb;
+        return true;
+    }
+    if (g_nextIconTry == 0) {
+        g_nextIconTry = GetTickCount64() + 5000;
+        logLine("phoneapp: icon upload failed status=%d", static_cast<int>(st));
+    }
+    return false;
+}
 
 void ensureInit() {
     if (g_initTried) return;
@@ -211,6 +335,102 @@ uint32_t clearTimecycleOwner(uint64_t ownerId) {
     ensureInit();
     if (!g_tcLoaded || !g_tc.clear_owner) return 0;
     return g_tc.clear_owner(g_tc.ctx, ownerId);
+}
+
+void setLogSink(void (*fn)(const char*)) { g_logSink = fn; }
+
+bool phoneAppEnsure(uint32_t accentRgb, uint32_t* outId) {
+    if (outId) *outId = 0;
+    if (!ensureGameUi()) return false;
+    if (g_appId != 0) {
+        phoneAppSetAccent(accentRgb);
+        if (outId) *outId = g_appId;
+        return true;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (now < g_nextAppTry) return false;
+    g_nextAppTry = now + 1500;
+    if (g_iconKey == 0 || g_iconAccent != accentRgb) {
+        if (!uploadPhoneIcon(accentRgb)) return false;
+    }
+    uint32_t id = 0;
+    const vise_status_t st = g_gui.phone_app_add(g_gui.ctx, "project_unknown", "Project Unknown", g_iconKey, &id);
+    if (id != 0 && (st == VISE_OK || st == VISE_ERR_UNAVAILABLE)) {
+        g_appId = id;
+        g_lastAddStatus = st;
+        logLine("phoneapp: app registered id=%u (%s)", id, st == VISE_OK ? "live" : "queued for phone open");
+        if (outId) *outId = id;
+        return true;
+    }
+    if (st != g_lastAddStatus || now - g_lastAddLog >= 15000) {
+        g_lastAddStatus = st;
+        g_lastAddLog = now;
+        logLine("phoneapp: app add failed status=%d id=%u", static_cast<int>(st), id);
+    }
+    return false;
+}
+
+void phoneAppSetAccent(uint32_t accentRgb) {
+    if (g_appId == 0 || g_iconAccent == accentRgb) return;
+    const ULONGLONG now = GetTickCount64();
+    if (now < g_nextIconTry) return;
+    g_nextIconTry = now + 1000;
+    if (uploadPhoneIcon(accentRgb)) logLine("phoneapp: icon color updated");
+}
+
+uint32_t phoneAppPollOpened() {
+    if (g_appId == 0 || !g_guiReady) return 0;
+    uint32_t opened = 0;
+    const vise_status_t st = g_gui.phone_app_poll(g_gui.ctx, g_appId, &opened);
+    if (st == VISE_OK && opened != 0) return opened;
+    if (st != VISE_OK && st != VISE_ERR_NOT_SUPPORTED) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= g_nextPollLog) {
+            g_nextPollLog = now + 10000;
+            logLine("phoneapp: app poll status=%d", static_cast<int>(st));
+        }
+    }
+    return 0;
+}
+
+bool phoneIsOpen() {
+    if (!g_guiReady) return false;
+    int32_t open = 0;
+    return g_gui.phone_is_open(g_gui.ctx, &open) == VISE_OK && open != 0;
+}
+
+bool phoneOverlaySet(bool active) {
+    if (!ensureGameUi()) return false;
+    if (!hasGuiField(offsetof(vise_gameui_api_v1, phone_overlay_set), sizeof(g_gui.phone_overlay_set)) ||
+        !g_gui.phone_overlay_set)
+        return false;
+    if (active && g_appId == 0) return false;
+    const vise_status_t st = active
+        ? g_gui.phone_overlay_set(g_gui.ctx, g_appId, 1, "Project Unknown")
+        : g_gui.phone_overlay_set(g_gui.ctx, g_appId, 0, nullptr);
+    if (st != VISE_OK) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= g_lastOverlayLog) {
+            g_lastOverlayLog = now + 5000;
+            logLine("phoneapp: overlay %s status=%d", active ? "claim" : "release", static_cast<int>(st));
+        }
+        return false;
+    }
+    return true;
+}
+
+PhoneRect phoneScreenRect() {
+    PhoneRect r;
+    if (!g_guiReady || !g_gui.phone_screen_rect) return r;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    if (g_gui.phone_screen_rect(g_gui.ctx, &x, &y, &w, &h) != VISE_OK) return r;
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w <= 0.01f || h <= 0.01f)
+        return r;
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.h = h;
+    return r;
 }
 
 }  // namespace puapi
