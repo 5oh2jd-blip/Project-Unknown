@@ -396,7 +396,6 @@ struct PhoneCache {
     bool valid = false;
     uint64_t hash = 0;
     int texId = -1;
-    std::vector<uint8_t> flat;
     std::vector<uint32_t> tex;
 };
 PhoneCache g_phoneCache;
@@ -416,8 +415,8 @@ void hashStr(uint64_t& h, const std::string& s) {
 }
 
 // Phone app screen: same MenuState and menu list as the F2 panel. It is drawn
-// flat with GDI+ and warped onto the fixed phone screen quad from the in-game
-// reference photo, so it always sits on the phone glass.
+// as a clean fixed panel on the right side of the screen, so it stays stable
+// while the game camera and phone hand move.
 void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
                uint32_t accent, uint32_t accentDim, bool active) {
     if (cats.empty()) return;
@@ -574,18 +573,16 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
     }
 
     if (!g_phoneCache.valid || g_phoneCache.hash != h) {
-        if (g_phoneCache.flat.empty()) g_phoneCache.flat.resize(static_cast<size_t>(phoneui::kW) * phoneui::kH * 4u);
-        if (g_phoneCache.tex.empty()) g_phoneCache.tex.resize(static_cast<size_t>(phoneui::kTexW) * phoneui::kTexH);
-        phoneui::renderFlat(d, g_phoneCache.flat.data());
-        phoneui::warpToTexture(g_phoneCache.flat.data(), g_phoneCache.tex.data());
+        if (g_phoneCache.tex.empty()) g_phoneCache.tex.resize(static_cast<size_t>(phoneui::kPanelW) * phoneui::kPanelH);
+        phoneui::renderPanel(d, g_phoneCache.tex.data());
         bool uploaded = false;
         if (g_phoneCache.texId >= 0) {
-            uploaded = setTexturePixels(g_phoneCache.texId, g_phoneCache.tex.data(), phoneui::kTexW, phoneui::kTexH) != FALSE;
+            uploaded = setTexturePixels(g_phoneCache.texId, g_phoneCache.tex.data(), phoneui::kPanelW, phoneui::kPanelH) != FALSE;
             if (!uploaded) g_phoneCache.texId = -1;
         }
         if (g_phoneCache.texId < 0) {
             g_phoneCache.texId =
-                createTextureFromPixels(g_phoneCache.tex.data(), phoneui::kTexW, phoneui::kTexH);
+                createTextureFromPixels(g_phoneCache.tex.data(), phoneui::kPanelW, phoneui::kPanelH);
             uploaded = g_phoneCache.texId >= 0;
         }
         if (uploaded) {
@@ -594,7 +591,14 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
         }
     }
     if (g_phoneCache.texId >= 0) {
-        drawImage(g_phoneCache.texId, phoneui::kBBoxX, phoneui::kBBoxY, phoneui::kBBoxW, phoneui::kBBoxH, 1.0f);
+        // Fixed right-side panel: height is fixed and width keeps the app's
+        // shape on the current screen aspect ratio.
+        const float panelH = 0.79f;
+        const float panelW = panelH / g_aspect *
+                             (static_cast<float>(phoneui::kPanelW) / static_cast<float>(phoneui::kPanelH));
+        const float panelX = 0.970f - panelW;
+        const float panelY = 0.105f;
+        drawImage(g_phoneCache.texId, panelX, panelY, panelW, panelH, 1.0f);
     }
 }
 

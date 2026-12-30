@@ -233,24 +233,27 @@ bool init(const wchar_t* crazePath, const wchar_t* valtyPath) {
     return g_fontsOk;
 }
 
-void renderFlat(const PhoneRenderData& d, uint8_t* out) {
+void renderPanel(const PhoneRenderData& d, uint32_t* outBgra) {
     ensureInit();
-    Bitmap bmp(kW, kH, PixelFormat32bppARGB);
+    Bitmap bmp(kPanelW, kPanelH, PixelFormat32bppPARGB);
     Graphics g(&bmp);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.Clear(Color(0, 0, 0, 0));
+    g.ScaleTransform(static_cast<float>(kPanelW) / static_cast<float>(kW),
+                     static_cast<float>(kPanelH) / static_cast<float>(kH));
 
     const uint32_t accent = withA(d.accent, 0xFF);
     const uint32_t accentDim = withA(d.accentDim, 0xFF);
     const float centerX = kW * 0.5f;
 
-    // Full opaque backdrop so the app covers the whole phone screen, including
-    // its corners (the fixed quad is fitted to the phone glass edge).
-    fillRect(g, 0.0f, 0.0f, static_cast<float>(kW), static_cast<float>(kH), 0xFF08080Cu);
-    fillRect(g, 52.0f, 2.0f, kW - 104.0f, 2.0f, withA(d.accent, 0x66));
+    // Rounded dark panel with a thin theme border. Corners stay transparent
+    // so the game shows around the panel.
+    fillRound(g, 0.0f, 0.0f, static_cast<float>(kW), static_cast<float>(kH), 14.0f, 0xFF08080Cu);
+    strokeRound(g, 0.75f, 0.75f, kW - 1.5f, kH - 1.5f, 14.0f, 1.0f, withA(d.accent, 0x78));
+    fillRect(g, 46.0f, 5.0f, kW - 92.0f, 2.0f, withA(d.accent, 0x66));
 
     const float rowX = 26.0f;
     const float rowW = kW - rowX * 2.0f;
@@ -415,82 +418,23 @@ void renderFlat(const PhoneRenderData& d, uint8_t* out) {
                  bw * 0.88f);
     }
 
-    // Copy Bitmap (ARGB bytes B,G,R,A) to RGBA output.
-    Rect r(0, 0, kW, kH);
+    // Copy the premultiplied BGRA bitmap into the texture buffer.
+    Rect r(0, 0, kPanelW, kPanelH);
     BitmapData data;
-    if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &data) == Ok) {
+    if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppPARGB, &data) == Ok) {
         const uint8_t* scan = static_cast<const uint8_t*>(data.Scan0);
-        for (int y = 0; y < kH; ++y) {
+        for (int y = 0; y < kPanelH; ++y) {
             const uint8_t* src = scan + static_cast<size_t>(y) * static_cast<size_t>(data.Stride);
-            uint8_t* dst = out + static_cast<size_t>(y) * kW * 4u;
-            for (int x = 0; x < kW; ++x) {
-                dst[x * 4 + 0] = src[x * 4 + 2];
-                dst[x * 4 + 1] = src[x * 4 + 1];
-                dst[x * 4 + 2] = src[x * 4 + 0];
-                dst[x * 4 + 3] = src[x * 4 + 3];
+            uint32_t* dst = outBgra + static_cast<size_t>(y) * kPanelW;
+            for (int x = 0; x < kPanelW; ++x) {
+                const uint32_t b = src[x * 4 + 0];
+                const uint32_t gr = src[x * 4 + 1];
+                const uint32_t rr = src[x * 4 + 2];
+                const uint32_t a = src[x * 4 + 3];
+                dst[x] = a == 0 ? 0u : ((a << 24) | (rr << 16) | (gr << 8) | b);
             }
         }
         bmp.UnlockBits(&data);
-    }
-}
-
-void warpToTexture(const uint8_t* flatRgba, uint32_t* outBgra) {
-    // Inverse homography: destination normalized (nx, ny) -> source unit (u, v).
-    static const double H[3][3] = {
-        {5.8626546, 0.42998621, -2.4168048},
-        {-0.14847055, 1.72239898, -0.23248327},
-        {0.27202778, -0.03257413, 1.0},
-    };
-    for (int y = 0; y < kTexH; ++y) {
-        const double ny = static_cast<double>(kBBoxY) + (static_cast<double>(y) + 0.5) / kTexH * kBBoxH;
-        for (int x = 0; x < kTexW; ++x) {
-            const double nx = static_cast<double>(kBBoxX) + (static_cast<double>(x) + 0.5) / kTexW * kBBoxW;
-            const double w = H[2][0] * nx + H[2][1] * ny + H[2][2];
-            if (w <= 1e-12) {
-                outBgra[y * kTexW + x] = 0u;
-                continue;
-            }
-            double u = (H[0][0] * nx + H[0][1] * ny + H[0][2]) / w;
-            double v = (H[1][0] * nx + H[1][1] * ny + H[1][2]) / w;
-            if (u < -0.02 || u > 1.02 || v < -0.02 || v > 1.02) {
-                outBgra[y * kTexW + x] = 0u;
-                continue;
-            }
-            if (u < 0.0) u = 0.0;
-            if (u > 1.0) u = 1.0;
-            if (v < 0.0) v = 0.0;
-            if (v > 1.0) v = 1.0;
-            const double fx = u * (kW - 1);
-            const double fy = v * (kH - 1);
-            int x0 = static_cast<int>(fx);
-            int y0 = static_cast<int>(fy);
-            if (x0 >= kW - 1) x0 = kW - 2;
-            if (y0 >= kH - 1) y0 = kH - 2;
-            if (x0 < 0) x0 = 0;
-            if (y0 < 0) y0 = 0;
-            const double tx = fx - x0;
-            const double ty = fy - y0;
-            const uint8_t* p00 = flatRgba + (static_cast<size_t>(y0) * kW + x0) * 4u;
-            const uint8_t* p10 = p00 + 4u;
-            const uint8_t* p01 = p00 + kW * 4u;
-            const uint8_t* p11 = p01 + 4u;
-            double c[4];
-            for (int k = 0; k < 4; ++k) {
-                const double top = p00[k] * (1.0 - tx) + p10[k] * tx;
-                const double bot = p01[k] * (1.0 - tx) + p11[k] * tx;
-                c[k] = top * (1.0 - ty) + bot * ty;
-            }
-            const int a = static_cast<int>(c[3] + 0.5);
-            if (a <= 0) {
-                outBgra[y * kTexW + x] = 0u;
-                continue;
-            }
-            const int r = static_cast<int>(c[0] * a / 255.0 + 0.5);
-            const int g = static_cast<int>(c[1] * a / 255.0 + 0.5);
-            const int bl = static_cast<int>(c[2] * a / 255.0 + 0.5);
-            outBgra[y * kTexW + x] = (static_cast<uint32_t>(a) << 24) | (static_cast<uint32_t>(r) << 16) |
-                                     (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(bl);
-        }
     }
 }
 

@@ -1,6 +1,5 @@
 // Project Unknown - phone app renderer.
-// Draws the phone app into a flat RGBA image and warps it onto the phone
-// screen quad from the in-game reference photo. No overlay transforms needed.
+// Draws the phone app as a clean fixed panel texture (premultiplied BGRA).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -32,32 +31,18 @@ struct PhoneRenderData {
 
 namespace phoneui {
 
+// Layout coordinates used while drawing the app.
 constexpr int kW = 400;
 constexpr int kH = 728;
-constexpr int kTexW = 640;
-constexpr int kTexH = 992;
 
-// Fixed phone screen quad from the in-game reference photo (normalized window
-// coordinates, 0..1). Order: top-left, top-right, bottom-right, bottom-left.
-constexpr float kQuadTLX = 0.39981f, kQuadTLY = 0.16944f;
-constexpr float kQuadTRX = 0.59575f, kQuadTRY = 0.18633f;
-constexpr float kQuadBRX = 0.54231f, kQuadBRY = 0.83222f;
-constexpr float kQuadBLX = 0.35450f, kQuadBLY = 0.78722f;
-// Small outward margin (~1.5 px at 1600x900) so the app's edge covers the
-// game screen edge exactly. Edge pixels outside the quad are clamped.
-constexpr float kEdgeMargin = 0.0014f;
-constexpr float kBBoxX = kQuadBLX - kEdgeMargin;
-constexpr float kBBoxY = kQuadTLY - kEdgeMargin;
-constexpr float kBBoxW = kQuadTRX - kQuadBLX + kEdgeMargin * 2.0f;
-constexpr float kBBoxH = kQuadBRY - kQuadTLY + kEdgeMargin * 2.0f;
+// Output texture size (1.5x the layout for sharp text on screen).
+constexpr int kPanelW = 600;
+constexpr int kPanelH = 1092;
 
 bool init(const wchar_t* crazePath, const wchar_t* valtyPath);
 
-// Draws the phone app UI into out (kW * kH pixels, RGBA8, straight alpha).
-void renderFlat(const PhoneRenderData& d, uint8_t* out);
-
-// Warps the flat image onto the fixed quad inside a kTexW x kTexH texture
-// (premultiplied BGRA uint32 0xAARRGGBB, ready for ViceHook textures).
-void warpToTexture(const uint8_t* flatRgba, uint32_t* outBgra);
+// Draws the fixed app panel into outBgra (kPanelW * kPanelH pixels,
+// premultiplied BGRA uint32 0xAARRGGBB, ready for ViceHook textures).
+void renderPanel(const PhoneRenderData& d, uint32_t* outBgra);
 
 }  // namespace phoneui

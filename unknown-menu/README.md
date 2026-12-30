@@ -310,3 +310,7 @@ helper scripts for this game build.
 - New: The in-game CREDITS page now lists VISE, ViceHook, Larp More Better and Kerosene with their GitHub links. Select a name and press Enter / A to open the link.
 - Updated: README.md, CREDITS.md and the plugin README list the same GitHub credits with names and links.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.35 (fixed phone app panel)
+- Change: The phone app now opens as a clean fixed panel on the right side of the screen when you tap the PU tile. It no longer draws on the moving phone glass, so it stays stable while the camera and hand sway.
+- Screen Effect options are unchanged in this version.
