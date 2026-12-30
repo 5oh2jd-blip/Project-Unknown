@@ -3,7 +3,6 @@
 // of the height. Colours are 0xRRGGBBAA.
 #include "menu.h"
 #include "version.h"
-#include "phone_render.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -390,220 +389,6 @@ void drawNotice(uint32_t accent, ULONGLONG now) {
     }
 }
 
-namespace {
-
-struct PhoneCache {
-    bool valid = false;
-    uint64_t hash = 0;
-    int texId = -1;
-    std::vector<uint32_t> tex;
-};
-PhoneCache g_phoneCache;
-
-void hashBytes(uint64_t& h, const void* data, size_t len) {
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    for (size_t i = 0; i < len; ++i) {
-        h ^= p[i];
-        h *= 1099511628211ULL;
-    }
-}
-void hashU32(uint64_t& h, uint32_t v) { hashBytes(h, &v, sizeof(v)); }
-void hashStr(uint64_t& h, const std::string& s) {
-    hashBytes(h, s.data(), s.size());
-    const uint8_t sep = 0xFFu;
-    hashBytes(h, &sep, 1);
-}
-
-// Phone app screen: same MenuState and menu list as the F2 panel. It is drawn
-// as a clean fixed panel on the right side of the screen, so it stays stable
-// while the game camera and phone hand move.
-void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
-               uint32_t accent, uint32_t accentDim, bool active) {
-    if (cats.empty()) return;
-    if (st.cat < 0 || st.cat >= static_cast<int>(cats.size())) st.cat = 0;
-    if (st.page < 0 || st.page > 2) st.page = 0;
-
-    const MenuCategory& cat = cats[st.cat];
-    const bool hasPages = !cat.pages.empty();
-    int sub = hasPages ? st.subSel[st.cat] : 0;
-    if (hasPages) {
-        if (sub < 0 || sub >= static_cast<int>(cat.pages.size())) {
-            sub = 0;
-            st.subSel[st.cat] = 0;
-        }
-    }
-
-    PhoneRenderData d;
-    d.version = PU_VERSION;
-    d.accent = accent & 0x00FFFFFFu;
-    d.accentDim = accentDim & 0x00FFFFFFu;
-    d.page = st.page;
-    d.padHints = (g_inputKind == 1 || g_inputKind == 2);
-    if (status && status[0] && statusAge < 4.0f) {
-        d.status = status;
-        if (statusAge > 3.0f) {
-            int a = static_cast<int>((4.0f - statusAge) * 255.0f);
-            if (a < 1) a = 1;
-            if (a > 255) a = 255;
-            d.statusAlpha = a & 0xF8;
-            if (d.statusAlpha < 1) d.statusAlpha = 1;
-        } else {
-            d.statusAlpha = 255;
-        }
-    }
-
-    if (st.page == 0) {
-        const int count = static_cast<int>(cats.size());
-        const int cap = 8;
-        int first = 0;
-        if (count > cap) {
-            first = st.cat - cap / 2;
-            if (first < 0) first = 0;
-            if (first > count - cap) first = count - cap;
-        }
-        for (int idx = first; idx < count && static_cast<int>(d.rows.size()) < cap; ++idx) {
-            PhoneRenderRow r;
-            r.kind = 0;
-            r.name = cats[idx].name;
-            r.selected = (idx == st.cat);
-            char cnt[24];
-            if (std::strcmp(cats[idx].name, "CREDITS") == 0) std::snprintf(cnt, sizeof(cnt), ">");
-            else if (!cats[idx].pages.empty()) std::snprintf(cnt, sizeof(cnt), "%d", static_cast<int>(cats[idx].pages.size()));
-            else std::snprintf(cnt, sizeof(cnt), "%d", static_cast<int>(cats[idx].items.size()));
-            r.right = cnt;
-            d.rows.push_back(r);
-        }
-    } else if (st.page == 1) {
-        const int count = static_cast<int>(cat.pages.size());
-        const int cap = 9;
-        int& sel = st.subSel[st.cat];
-        if (sel < 0 || sel >= count) sel = 0;
-        int first = 0;
-        if (count > cap) {
-            first = sel - cap / 2;
-            if (first < 0) first = 0;
-            if (first > count - cap) first = count - cap;
-        }
-        for (int idx = first; idx < count && static_cast<int>(d.rows.size()) < cap; ++idx) {
-            PhoneRenderRow r;
-            r.kind = 1;
-            r.name = cat.pages[idx].name;
-            r.selected = (idx == sel);
-            char cnt[32];
-            std::snprintf(cnt, sizeof(cnt), "%d >", static_cast<int>(cat.pages[idx].items.size()));
-            r.right = cnt;
-            d.rows.push_back(r);
-        }
-        d.title = cat.name;
-        d.subtitle = "PAGES";
-    } else {
-        const std::vector<MenuItem>* items = nullptr;
-        int* selPtr = nullptr;
-        if (hasPages) {
-            items = &cat.pages[sub].items;
-            selPtr = &st.subItem[st.cat][sub];
-        } else {
-            items = &cat.items;
-            selPtr = &st.item[st.cat];
-        }
-        const int count = items ? static_cast<int>(items->size()) : 0;
-        if (count > 0) {
-            int& sel = *selPtr;
-            if (sel < 0) sel = 0;
-            if (sel >= count) sel = count - 1;
-            const int cap = 11;
-            int first = 0;
-            if (count > cap) {
-                first = sel - cap / 2;
-                if (first < 0) first = 0;
-                if (first > count - cap) first = count - cap;
-            }
-            for (int idx = first; idx < count && static_cast<int>(d.rows.size()) < cap; ++idx) {
-                const MenuItem& it = (*items)[idx];
-                PhoneRenderRow r;
-                r.name = it.name;
-                r.selected = (idx == sel);
-                r.enabled = it.enabled();
-                if (it.kind == MenuItem::Kind::Toggle) {
-                    r.kind = 2;
-                    r.toggleOn = it.toggle && *it.toggle;
-                } else if (it.kind == MenuItem::Kind::Choice) {
-                    r.kind = 3;
-                    const int oc = it.optionCountNow();
-                    const int idxv = (it.choice && oc > 0) ? (*it.choice % oc) : 0;
-                    char buf[96];
-                    std::snprintf(buf, sizeof(buf), "< %s >", (it.choice && oc > 0) ? it.optionAt(idxv) : "");
-                    r.right = buf;
-                } else {
-                    r.kind = 4;
-                }
-                d.rows.push_back(r);
-            }
-        }
-        if (hasPages) {
-            d.title = cat.pages[sub].name;
-            d.subtitle = cat.name;
-        } else {
-            d.title = cat.name;
-            d.subtitle = "FEATURES";
-        }
-    }
-    d.textMode = g_textMode && active;
-    if (d.textMode) d.textBuf = g_textBuf;
-
-    // Hash the visible state to re-render and re-upload only when it changes.
-    uint64_t h = 14695981039346656037ULL;
-    hashU32(h, static_cast<uint32_t>(d.page));
-    hashU32(h, d.accent);
-    hashU32(h, d.accentDim);
-    hashU32(h, static_cast<uint32_t>(d.statusAlpha));
-    hashU32(h, d.textMode ? 1u : 0u);
-    hashU32(h, d.padHints ? 1u : 0u);
-    hashStr(h, d.title);
-    hashStr(h, d.subtitle);
-    hashStr(h, d.status);
-    hashStr(h, d.version);
-    hashStr(h, d.textBuf);
-    hashU32(h, static_cast<uint32_t>(d.rows.size()));
-    for (const PhoneRenderRow& r : d.rows) {
-        hashU32(h, static_cast<uint32_t>(r.kind));
-        hashU32(h, static_cast<uint32_t>((r.selected ? 1 : 0) | (r.enabled ? 2 : 0) | (r.toggleOn ? 4 : 0)));
-        hashStr(h, r.name);
-        hashStr(h, r.right);
-    }
-
-    if (!g_phoneCache.valid || g_phoneCache.hash != h) {
-        if (g_phoneCache.tex.empty()) g_phoneCache.tex.resize(static_cast<size_t>(phoneui::kPanelW) * phoneui::kPanelH);
-        phoneui::renderPanel(d, g_phoneCache.tex.data());
-        bool uploaded = false;
-        if (g_phoneCache.texId >= 0) {
-            uploaded = setTexturePixels(g_phoneCache.texId, g_phoneCache.tex.data(), phoneui::kPanelW, phoneui::kPanelH) != FALSE;
-            if (!uploaded) g_phoneCache.texId = -1;
-        }
-        if (g_phoneCache.texId < 0) {
-            g_phoneCache.texId =
-                createTextureFromPixels(g_phoneCache.tex.data(), phoneui::kPanelW, phoneui::kPanelH);
-            uploaded = g_phoneCache.texId >= 0;
-        }
-        if (uploaded) {
-            g_phoneCache.valid = true;
-            g_phoneCache.hash = h;
-        }
-    }
-    if (g_phoneCache.texId >= 0) {
-        // Fixed right-side panel: height is fixed and width keeps the app's
-        // shape on the current screen aspect ratio.
-        const float panelH = 0.79f;
-        const float panelW = panelH / g_aspect *
-                             (static_cast<float>(phoneui::kPanelW) / static_cast<float>(phoneui::kPanelH));
-        const float panelX = 0.970f - panelW;
-        const float panelY = 0.105f;
-        drawImage(g_phoneCache.texId, panelX, panelY, panelW, panelH, 1.0f);
-    }
-}
-
-}  // namespace
-
 }  // namespace
 
 void init(void* module) {
@@ -628,8 +413,6 @@ void init(void* module) {
     if (g_font < 0) g_font = createFont("Valty DEMO", 0, FALSE);
     if (g_font < 0) g_font = 0;
 
-    phoneui::init(crazePath.c_str(), valtyPath.c_str());
-
     const std::wstring bgPath = dir + L"Project Unknown\\background.png";
     const std::string bgUtf8 = toUtf8(bgPath);
     g_bg = createTexture(bgUtf8.c_str());
@@ -642,7 +425,7 @@ void notice(const char* text, float seconds) {
 }
 
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
-          bool showSpeedo, float speedMps, int speedUnit, bool phoneOpen, bool phoneActive) {
+          bool showSpeedo, float speedMps, int speedUnit) {
     const ULONGLONG now = GetTickCount64();
     float dt = g_anim.lastFrame ? static_cast<float>(now - g_anim.lastFrame) / 1000.0f : 0.016f;
     g_anim.lastFrame = now;
@@ -681,8 +464,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         if (v < 0.0f) v = 0.0f;
         char sb[48];
         std::snprintf(sb, sizeof(sb), "%.0f %s", v, kUnitLabels[u]);
-        if (phoneOpen) text(sb, 0.022f, 0.875f, 0.036f, accent, 0);
-        else text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
+        text(sb, 0.978f, 0.875f, 0.036f, accent, 2);
     }
 
     // Big centred message (update results), shown even when the menu is closed.
@@ -1107,7 +889,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             C_MUTED, 2);
 
     // Model name entry popup (Spawn by Model Name).
-    if (g_textMode && !phoneActive) {
+    if (g_textMode) {
         const float bw = rw;
         const float bh = 0.0560f * S;
         const float bx = rx;
@@ -1132,23 +914,6 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     }
     }  // if (st.open)
 
-    if (phoneOpen) drawPhone(cats, st, status, statusAge, accent, accentDim, phoneActive);
-}
-
-uint32_t accentColor() {
-    int ti = g_uiThemeIndex;
-    if (ti < 0 || ti >= kThemeCount) ti = 0;
-    if (ti == kThemePresets) {
-        int cr = g_uiCustomR, cg = g_uiCustomG, cb = g_uiCustomB;
-        if (cr < 0) cr = 0;
-        if (cr > 255) cr = 255;
-        if (cg < 0) cg = 0;
-        if (cg > 255) cg = 255;
-        if (cb < 0) cb = 0;
-        if (cb > 255) cb = 255;
-        return (static_cast<uint32_t>(cr) << 16) | (static_cast<uint32_t>(cg) << 8) | static_cast<uint32_t>(cb);
-    }
-    return kThemes[ti].accent & 0x00FFFFFFu;
 }
 
 }  // namespace ui

@@ -270,40 +270,9 @@ helper scripts for this game build.
 - Screen Effect options are unchanged in this version.
 - All new toggles are saved in `settings.ini`.
 
-## Version 0.9.27 (phone menu, blackout close lights, smoother rainbow)
-- New: Phone Menu (F3, SYSTEM > MAIN > Phone Menu, or LB + Y on a pad). It shows the complete menu as a phone-shaped overlay on the right side of the screen. The phone and the F2 menu use the same menu state, so selections, pages and values stay the same in both views. Phone Menu is saved in `settings.ini`.
+## Version 0.9.27 (blackout close lights, smoother rainbow)
 - World: Blackout now also holds the game's light timecycle values at zero (artificial light intensity, artificial light power, window emissive, global emissive and light pollution), so near street lamps, lit windows and signs turn off too. It logs which of these values exist in `menu.log` (lines starting with `blackout:`).
 - Rainbow Paint now steps through 207 of the game's own paint colors with smaller steps and changes every 0.24 seconds, so the paint looks smoother.
-- Screen Effect options are unchanged in this version.
-
-## Version 0.9.28 (phone logo)
-- New: The Phone Menu now has a custom "PU" logo badge in the header. It uses the Craze font and draws in the current menu theme color, so it changes with the theme (including a custom color). The phone header now shows the logo on the left with the page title and subtitle on the right.
-## Version 0.9.29 (in-game phone app)
-- New: Project Unknown is now a real app on the game phone home screen, with a PU icon and the label "Project Unknown".
-- Tap the app on the phone to open it inside the game phone. It fills the phone screen and gives you the complete menu, so you can use every option without F2. The phone app and the F2 menu use the same state and always stay in sync.
-- In the app: W/S or D-pad to move, A/D or Left/Right to change values, Enter or A to use, Backspace or B to go back. Backspace, Esc or B on the first page closes the app and returns to the phone home. F2 still opens the F2 menu at any time.
-- The app icon and the app screen use the current menu theme color.
-- Removed: the old Phone Menu overlay, the F3 key, the LB + Y combo and the SYSTEM > MAIN > Phone Menu setting. The old `phone_menu` line in `settings.ini` is ignored.
-- Screen Effect options are unchanged in this version.
-## Version 0.9.30 (phone app frame calibration)
-- Fix: The phone app now uses a saved screen frame for its position and size inside the game phone. You can line it up with the phone screen.
-- New: Frame calibration. Open the Project Unknown app on the game phone, then press F4. Arrow keys move the frame. Shift + arrow keys change the size. Hold Ctrl for fine steps. Press F4 again to save. The frame is saved in `settings.ini` as `phone_x`, `phone_y`, `phone_w` and `phone_h`.
-- New: SYSTEM > MAIN has "Reset Phone App Frame" to restore the default frame and "Phone App Frame Help" to show the controls.
-- The app now logs its frame in `menu.log` when it opens (lines starting with `phoneapp:`).
-- Screen Effect options are unchanged in this version.
-
-## Version 0.9.31 (phone app fits the phone screen)
-- Fix: The phone app now matches the real phone screen in the game. It is drawn flat and fitted to the tilted screen, so it sits on the phone glass without lining it up by hand.
-- Removed: the phone app frame calibration (F4), the saved `phone_x`, `phone_y`, `phone_w` and `phone_h` settings, and SYSTEM > MAIN > "Reset Phone App Frame" and "Phone App Frame Help". The frame is now built in and works for all users.
-- Screen Effect options are unchanged in this version.
-
-## Version 0.9.32 (phone app logo color and subtitle)
-- New: The Project Unknown app icon on the game phone home screen now follows the menu theme color. Change the theme and the icon takes the new color the next time the phone home screen loads.
-- New: The phone app header subtitle now says "by whosjono" instead of "COMPLETE MENU".
-- Screen Effect options are unchanged in this version.
-
-## Version 0.9.33 (phone app theme contrast)
-- Fix: The phone app now picks white or dark letters and toggle knobs to fit the theme color. Bright themes (White, Gold, Lime, Cyan, Sky, Orange, Pink) no longer have hard-to-read text or hidden toggle knobs in the phone app.
 - Screen Effect options are unchanged in this version.
 
 ## Version 0.9.34 (GitHub credits)
@@ -311,6 +280,6 @@ helper scripts for this game build.
 - Updated: README.md, CREDITS.md and the plugin README list the same GitHub credits with names and links.
 - Screen Effect options are unchanged in this version.
 
-## Version 0.9.35 (fixed phone app panel)
-- Change: The phone app now opens as a clean fixed panel on the right side of the screen when you tap the PU tile. It no longer draws on the moving phone glass, so it stays stable while the camera and hand sway.
+## Version 0.9.36 (cleanup)
+- Removed unused code, options and notes.
 - Screen Effect options are unchanged in this version.
