@@ -288,3 +288,8 @@ helper scripts for this game build.
 - Fix: The phone app now matches the real phone screen in the game. It is drawn flat and fitted to the tilted screen, so it sits on the phone glass without lining it up by hand.
 - Removed: the phone app frame calibration (F4), the saved `phone_x`, `phone_y`, `phone_w` and `phone_h` settings, and SYSTEM > MAIN > "Reset Phone App Frame" and "Phone App Frame Help". The frame is now built in and works for all users.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.32 (phone app logo color and subtitle)
+- New: The Project Unknown app icon on the game phone home screen now follows the menu theme color. Change the theme and the icon takes the new color the next time the phone home screen loads.
+- New: The phone app header subtitle now says "by whosjono" instead of "COMPLETE MENU".
+- Screen Effect options are unchanged in this version.

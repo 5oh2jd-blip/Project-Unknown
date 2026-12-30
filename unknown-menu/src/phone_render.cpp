@@ -257,7 +257,7 @@ void renderFlat(const PhoneRenderData& d, uint8_t* out) {
     const float divY = 104.0f;
     if (d.page == 0) {
         drawLogoText(g, L"PROJECT UNKNOWN", textX, titleY, 24.0f, textMaxW, accent);
-        drawText(g, L"COMPLETE MENU", textX, subY, 12.0f, accent, 0, 0, textMaxW);
+        drawText(g, L"by whosjono", textX, subY, 12.0f, accent, 0, 0, textMaxW);
     } else {
         drawText(g, widen(d.title), textX, titleY, 23.0f, C_TEXT, 0, 0, textMaxW);
         drawText(g, widen(d.subtitle), textX, subY, 12.0f, accent, 0, 0, textMaxW);

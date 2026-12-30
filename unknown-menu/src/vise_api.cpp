@@ -136,6 +136,7 @@ bool g_guiWaitLogged = false;
 uint32_t g_appId = 0;
 uint64_t g_iconKey = 0;
 uint32_t g_iconAccent = 0;
+int g_iconSlot = 0;
 ULONGLONG g_nextAppTry = 0;
 ULONGLONG g_nextIconTry = 0;
 ULONGLONG g_lastAddLog = 0;
@@ -221,12 +222,18 @@ bool uploadPhoneIcon(uint32_t accentRgb) {
         return false;
     static uint8_t pixels[kPhoneIconSize * kPhoneIconSize * 4];
     buildPhoneIcon(accentRgb, pixels);
+    // Alternate between two picture names so each new theme color gets a new
+    // key. The phone home tile then loads the new texture instead of keeping
+    // the old one, and only two picture slots are used.
+    static const char* const kIconNames[2] = {"project_unknown_icon_a", "project_unknown_icon_b"};
+    const int slot = (g_iconKey == 0) ? 0 : (g_iconSlot == 0 ? 1 : 0);
     uint64_t key = 0;
-    const vise_status_t st = g_gui.picture_rgba(g_gui.ctx, "project_unknown_icon", static_cast<uint32_t>(kPhoneIconSize),
+    const vise_status_t st = g_gui.picture_rgba(g_gui.ctx, kIconNames[slot], static_cast<uint32_t>(kPhoneIconSize),
                                                 static_cast<uint32_t>(kPhoneIconSize), pixels, sizeof(pixels), &key);
     if (st == VISE_OK && key != 0) {
         g_iconKey = key;
         g_iconAccent = accentRgb;
+        g_iconSlot = slot;
         return true;
     }
     if (g_nextIconTry == 0) {
@@ -375,7 +382,14 @@ void phoneAppSetAccent(uint32_t accentRgb) {
     const ULONGLONG now = GetTickCount64();
     if (now < g_nextIconTry) return;
     g_nextIconTry = now + 1000;
-    if (uploadPhoneIcon(accentRgb)) logLine("phoneapp: icon color updated");
+    if (!uploadPhoneIcon(accentRgb)) return;
+    // Registering the same app name again updates the existing tile's icon
+    // key (and keeps its id and unread dot).
+    uint32_t id = 0;
+    const vise_status_t st =
+        g_gui.phone_app_add(g_gui.ctx, "project_unknown", "Project Unknown", g_iconKey, &id);
+    if (st == VISE_OK || st == VISE_ERR_UNAVAILABLE) logLine("phoneapp: icon color updated");
+    else logLine("phoneapp: icon color update add status=%d", static_cast<int>(st));
 }
 
 uint32_t phoneAppPollOpened() {
