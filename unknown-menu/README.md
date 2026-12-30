@@ -21,8 +21,9 @@ and uses its own code and layout.
 
 ## Real Car Logos compatibility
 Project Unknown checks for the Real Car Logos mod by robin00795 in the game
-`mods` folder (`mods\carswap.dll` and `mods\carswap\noms_*.carpatch`). If it
-is installed, the Vehicle > SPAWN Car list and spawn status use the real
+`mods` folder (`mods\carswap.dll` and the `mods\carswap` folder). The
+`noms_*.carpatch` name patches are not required. If it is installed, the
+Vehicle > SPAWN Car list and spawn status use the real
 vehicle names from that mod. If it is not installed, the normal game names
 stay in place. The result is written to `menu.log` (lines starting with
 `real_car_logos:`). GitHub: https://github.com/robin00795/gta6-real-car-logos
@@ -297,4 +298,8 @@ helper scripts for this game build.
 ## Version 0.9.37 (Real Car Logos names)
 - New: If Real Car Logos (robin00795) is installed in the game `mods` folder, the Vehicle > SPAWN Car list and spawn status show the real vehicle names from its full 2.3 vehicle list. If it is not installed, the normal game names stay.
 - New: CREDITS page lists Real Car Logos (robin00795) with its GitHub link.
+- Screen Effect options are unchanged in this version.
+
+## Version 0.9.38 (Real Car Logos check)
+- Fixed: The menu now finds Real Car Logos when `mods\carswap\noms_*.carpatch` name patches are removed. It checks `mods\carswap.dll` and the `mods\carswap` folder, so the vehicle spawner shows the real vehicle names again.
 - Screen Effect options are unchanged in this version.

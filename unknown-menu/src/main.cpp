@@ -2282,9 +2282,11 @@ std::wstring dirWithSlash(const std::wstring& path) {
     return cut == std::wstring::npos ? L"" : path.substr(0, cut + 1);
 }
 
-// Real Car Logos by robin00795 installs carswap.dll in mods\ and its name
-// patches (noms_*.carpatch) in mods\carswap\. Check the game folder next to
-// plugins\ (and the plugin folder itself, for other layouts).
+// Real Car Logos by robin00795 installs carswap.dll in mods\ and its patch
+// files in mods\carswap\. Some players remove the noms_*.carpatch name patches
+// to fix crashes, so the mod counts as installed with carswap.dll and the
+// carswap folder, even when no noms_* file is there. Check the game folder
+// next to plugins\ (and the plugin folder itself, for other layouts).
 bool detectRealCarLogos(const wchar_t* modulePath) {
     if (!modulePath || !modulePath[0]) return false;
     const std::wstring moduleDir = dirWithSlash(modulePath);
@@ -2296,12 +2298,8 @@ bool detectRealCarLogos(const wchar_t* modulePath) {
         if (mods.empty()) continue;
         const std::wstring dll = mods + L"\\carswap.dll";
         if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-        WIN32_FIND_DATAW fd{};
-        HANDLE h = FindFirstFileW((mods + L"\\carswap\\noms_*.carpatch").c_str(), &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            FindClose(h);
-            return true;
-        }
+        const DWORD dirAttrs = GetFileAttributesW((mods + L"\\carswap").c_str());
+        if (dirAttrs != INVALID_FILE_ATTRIBUTES && (dirAttrs & FILE_ATTRIBUTE_DIRECTORY)) return true;
     }
     return false;
 }
