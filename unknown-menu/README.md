@@ -19,7 +19,6 @@ and uses its own code and layout.
 - Third-party notices bundled with ViceHook: `sdk/vicehook/NOTICE.md`
 
 
-
 ## Real Car Logos compatibility
 Project Unknown checks for the Real Car Logos mod by robin00795 in the game
 `mods` folder (`mods\carswap.dll` and `mods\carswap
