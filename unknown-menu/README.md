@@ -21,8 +21,7 @@ and uses its own code and layout.
 
 ## Real Car Logos compatibility
 Project Unknown checks for the Real Car Logos mod by robin00795 in the game
-`mods` folder (`mods\carswap.dll` and `mods\carswap
-oms_*.carpatch`). If it
+`mods` folder (`mods\carswap.dll` and `mods\carswap\noms_*.carpatch`). If it
 is installed, the Vehicle > SPAWN Car list and spawn status use the real
 vehicle names from that mod. If it is not installed, the normal game names
 stay in place. The result is written to `menu.log` (lines starting with
