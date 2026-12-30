@@ -326,3 +326,10 @@ helper scripts for this game build.
 - All new toggles and choices are saved in settings.ini.
 - Screen Effect options are unchanged in this version.
 
+
+## Version 0.9.42 (powers, teleport and vehicle extras)
+- New Player > POWERS page: Explosive Punch (a melee hit makes a blast ahead of you), Air Glide (hold Space while falling to slow the fall and move forward) and Velocity Dash (action: dash forward along the camera).
+- New Teleport actions: Teleport to Nearest Road (snaps you or your car to the closest road or path) and Bring Last Vehicle (moves your last car to 5 m in front of you).
+- New Vehicle > MAIN toggle: Vehicle Invisible hides the car you drive. Turn it off or leave the car to show it again.
+- All new toggles are saved in settings.ini.
+- Screen Effect options are unchanged in this version.

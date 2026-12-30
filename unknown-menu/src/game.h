@@ -119,6 +119,14 @@ void setOceanBeaufort(int scale, bool immediate);
 bool clearAreaNearPlayer(float radius);
 bool clearPedsNearPlayer(float radius);
 
+// Batch: powers, teleport and vehicle extras.
+void explosivePunchTick(Entity ped, bool on, float dt);
+void airGlideTick(Entity ped, bool on, float dt);
+bool velocityDash(Entity ped);
+bool teleportToNearestRoad();
+bool bringLastVehicle();
+void vehicleInvisibleTick(Entity veh, bool on);
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

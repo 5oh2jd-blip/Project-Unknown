@@ -140,6 +140,9 @@ bool g_hornBoost = false;
 int g_windIndex = 0;
 int g_puddleIndex = 0;
 int g_oceanIndex = 0;
+bool g_explosivePunch = false;
+bool g_airGlide = false;
+bool g_vehicleInvisible = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -671,7 +674,10 @@ void saveSettings() {
                  "horn_boost=%d\n"
                  "wind=%d\n"
                  "puddle=%d\n"
-                 "ocean=%d\n",
+                 "ocean=%d\n"
+                 "explosive_punch=%d\n"
+                 "air_glide=%d\n"
+                 "vehicle_invisible=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -694,7 +700,8 @@ void saveSettings() {
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex,
                  g_explosiveAmmo ? 1 : 0, g_fireAmmo ? 1 : 0, g_oneHitKill ? 1 : 0, g_highBeams ? 1 : 0,
-                 g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex);
+                 g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex,
+                 g_explosivePunch ? 1 : 0, g_airGlide ? 1 : 0, g_vehicleInvisible ? 1 : 0);
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -822,6 +829,9 @@ void loadSettings() {
         else if (std::strcmp(key, "wind") == 0) g_windIndex = value;
         else if (std::strcmp(key, "puddle") == 0) g_puddleIndex = value;
         else if (std::strcmp(key, "ocean") == 0) g_oceanIndex = value;
+        else if (std::strcmp(key, "explosive_punch") == 0) g_explosivePunch = value != 0;
+        else if (std::strcmp(key, "air_glide") == 0) g_airGlide = value != 0;
+        else if (std::strcmp(key, "vehicle_invisible") == 0) g_vehicleInvisible = value != 0;
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
@@ -1479,6 +1489,20 @@ void actTeleportForward() {
     setStatus(game::teleportForward() ? "Moved forward 6 m." : "No player.");
 }
 
+void actTeleportRoad() {
+    setStatus(game::teleportToNearestRoad() ? "Teleported to nearest road." : "No road found nearby.");
+}
+
+void actBringVehicle() {
+    setStatus(game::bringLastVehicle() ? "Brought last vehicle to you." : "No last vehicle found.");
+}
+
+void actDash() {
+    Entity ped = game::playerPed();
+    if (game::velocityDash(ped)) setStatus("Velocity Dash.");
+    else setStatus("Stand on foot and wait for the dash to recharge.");
+}
+
 void actTeleportSpace() {
     Entity target = game::playerVehicle();
     if (!game::exists(target)) target = game::playerPed();
@@ -1583,6 +1607,10 @@ void actResetToggles() {
     if (g_lightShow) game::lightShowTick(veh, false, 0.0f);
     g_lightShow = false;
     g_hornBoost = false;
+    g_explosivePunch = false;
+    g_airGlide = false;
+    if (g_vehicleInvisible) game::vehicleInvisibleTick(veh, false);
+    g_vehicleInvisible = false;
     g_windIndex = 0;
     game::setWindSpeed(-1.0f);
     g_puddleIndex = 0;
@@ -1678,6 +1706,14 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Explosive Landing", &g_explosiveLanding));
         player.pages.push_back(page);
     }
+    {
+        MenuPage page;
+        page.name = "POWERS";
+        page.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
+        page.items.push_back(MenuItem::makeToggle("Air Glide (Hold Space)", &g_airGlide));
+        page.items.push_back(MenuItem::makeAction("Velocity Dash", actDash));
+        player.pages.push_back(page);
+    }
     g_menu.push_back(player);
 
     MenuCategory vehicle;
@@ -1688,6 +1724,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Vehicle God Mode", &g_vehicleGod));
         page.items.push_back(MenuItem::makeToggle("Auto Repair", &g_autoRepair));
         page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
+        page.items.push_back(MenuItem::makeToggle("Vehicle Invisible", &g_vehicleInvisible));
         page.items.push_back(MenuItem::makeToggle("Bulletproof Tyres", &g_bulletproofTyres));
         page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
         page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
@@ -1790,6 +1827,8 @@ void buildMenu() {
     move.items.push_back(MenuItem::makeAction("Teleport to 4000 m", actTeleportSpace));
     move.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
     move.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
+    move.items.push_back(MenuItem::makeAction("Teleport to Nearest Road", actTeleportRoad));
+    move.items.push_back(MenuItem::makeAction("Bring Last Vehicle", actBringVehicle));
     g_menu.push_back(move);
 
     MenuCategory world;
@@ -2194,6 +2233,14 @@ void onToggleChanged(const MenuItem& it, bool on) {
         setStatus(on ? "Light Show on." : "Light Show off.");
     } else if (it.toggle == &g_hornBoost) {
         setStatus(on ? "Horn Boost on. Hold E (horn) to boost." : "Horn Boost off.");
+    } else if (it.toggle == &g_explosivePunch) {
+        if (!on) game::explosivePunchTick(game::playerPed(), false, 0.0f);
+        setStatus(on ? "Explosive Punch on. Hit to blast." : "Explosive Punch off.");
+    } else if (it.toggle == &g_airGlide) {
+        setStatus(on ? "Air Glide on. Hold Space while falling." : "Air Glide off.");
+    } else if (it.toggle == &g_vehicleInvisible) {
+        game::vehicleInvisibleTick(game::playerVehicle(), on);
+        setStatus(on ? "Vehicle Invisible on." : "Vehicle Invisible off.");
     } else if (it.toggle == &g_favoriteCurrent) {
         const VehClass& c = currentVehicleClass();
         if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
@@ -2712,6 +2759,9 @@ void tickApply() {
     game::highBeamTick(tuneVeh, g_highBeams && !g_lightShow);
     game::lightShowTick(tuneVeh, g_lightShow, dt);
     game::hornBoostTick(tuneVeh, g_hornBoost, dt);
+    if (!g_state.open && g_explosivePunch) game::explosivePunchTick(ped, true, dt);
+    if (!g_state.open) game::airGlideTick(ped, g_airGlide, dt);
+    game::vehicleInvisibleTick(tuneVeh, g_vehicleInvisible);
     {
         static Entity s_lockVeh{};
         if (g_lockDoors) {

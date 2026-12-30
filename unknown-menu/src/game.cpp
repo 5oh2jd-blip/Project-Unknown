@@ -1414,4 +1414,174 @@ bool clearPedsNearPlayer(float radius) {
     return true;
 }
 
+// ---- Powers, teleport and vehicle extras (hashes from profiles/natives.1.0.2.1.json) ----
+constexpr uint64_t N_IS_PED_PERFORMING_MELEE = 0x0667F0282335E6E2ULL;
+constexpr uint64_t N_IS_PED_FALLING = 0x0E3B205C046D5EFDULL;
+constexpr uint64_t N_ADD_EXPLOSION = 0x6256DACF8290A709ULL;
+constexpr uint64_t N_GET_PLAYERS_LAST_VEHICLE = 0xF4F4E615D069188DULL;
+constexpr uint64_t N_GET_APPROX_HEIGHT_FOR_POINT = 0x12754704D63DB404ULL;
+constexpr uint64_t N_IS_POINT_ON_ROAD = 0x03AC94F6EDA40B54ULL;
+constexpr uint64_t N_FIND_CLOSEST_NAVMESH = 0x46B2A15AF2D22DCFULL;
+constexpr uint64_t N_PLACE_ENTITY_ON_GROUND = 0x6188D2D66A786EC4ULL;
+
+// Camera forward vector (x, y, z). GET_GAMEPLAY_CAM_ROT returns degrees here,
+// the same values noclip movement and Move Forward use.
+Vector3 camForward() {
+    const Vector3 r = camRot();
+    constexpr float kDeg = 0.01745329252f;
+    const float rx = r.x * kDeg, rz = r.z * kDeg;
+    const float cp = std::cos(rx);
+    Vector3 f{};
+    f.x = -std::sin(rz) * cp;
+    f.y = std::cos(rz) * cp;
+    f.z = std::sin(rx);
+    return f;
+}
+
+void explosivePunchTick(Entity ped, bool on, float dt) {
+    (void)dt;
+    static bool s_wasMelee = false;
+    static ULONGLONG s_next = 0;
+    if (!on || !exists(ped) || !callNative<bool>(N_IS_PED_ON_FOOT, ped)) {
+        s_wasMelee = false;
+        return;
+    }
+    if (!nativeExists(N_IS_PED_PERFORMING_MELEE) || !nativeExists(N_ADD_EXPLOSION)) {
+        s_wasMelee = false;
+        return;
+    }
+    const bool melee = callNative<bool>(N_IS_PED_PERFORMING_MELEE, ped);
+    const ULONGLONG now = GetTickCount64();
+    if (melee && !s_wasMelee && now >= s_next) {
+        const Vector3 p = coords(ped);
+        const Vector3 f = camForward();
+        const Vector3 at{p.x + f.x * 2.6f, p.y + f.y * 2.6f, p.z + 0.4f, 0.0f};
+        callNative<void>(N_ADD_EXPLOSION, at, 0, 0.85f, true, false, 0.25f);
+        s_next = now + 650;
+        logGame("punch: blast");
+    }
+    s_wasMelee = melee;
+}
+
+void airGlideTick(Entity ped, bool on, float dt) {
+    (void)dt;
+    if (!on || !exists(ped)) return;
+    if (!keyIsDown(VK_SPACE)) return;
+    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) return;
+    const bool air = callNative<bool>(N_IS_ENTITY_IN_AIR, ped) ||
+                     (nativeExists(N_IS_PED_FALLING) && callNative<bool>(N_IS_PED_FALLING, ped));
+    if (!air) return;
+    Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+    if (v.z >= -2.2f) return;
+    const Vector3 f = camForward();
+    v.x = v.x * 0.85f + f.x * 11.0f * 0.15f;
+    v.y = v.y * 0.85f + f.y * 11.0f * 0.15f;
+    v.z = -2.2f;
+    callNative<void>(N_SET_ENTITY_VELOCITY, ped, v);
+}
+
+bool velocityDash(Entity ped) {
+    if (!exists(ped)) return false;
+    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) return false;
+    static ULONGLONG s_next = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now < s_next) return false;
+    const Vector3 f = camForward();
+    float vz = f.z * 36.0f + 2.5f;
+    if (vz < -18.0f) vz = -18.0f;
+    if (vz > 26.0f) vz = 26.0f;
+    const Vector3 v{f.x * 36.0f, f.y * 36.0f, vz, 0.0f};
+    callNative<void>(N_SET_ENTITY_VELOCITY, ped, v);
+    s_next = now + 750;
+    logGame("dash: 36 m/s");
+    return true;
+}
+
+bool teleportToNearestRoad() {
+    Entity target = playerVehicle();
+    if (!target.valid()) target = playerPed();
+    if (!exists(target)) return false;
+    const Vector3 p = coords(target);
+    const float h = heading(target);
+    Vector3 dest{};
+    bool found = false;
+    if (nativeExists(N_GET_APPROX_HEIGHT_FOR_POINT) && nativeExists(N_IS_POINT_ON_ROAD)) {
+        static const float kRadii[] = {10.0f, 22.0f, 38.0f, 60.0f, 90.0f};
+        constexpr int kDirs = 8;
+        const float step = 6.28318530718f / static_cast<float>(kDirs);
+        for (float radius : kRadii) {
+            for (int i = 0; i < kDirs && !found; ++i) {
+                const float a = static_cast<float>(i) * step;
+                const float cx = p.x + std::cos(a) * radius;
+                const float cy = p.y + std::sin(a) * radius;
+                float cz = callNative<float>(N_GET_APPROX_HEIGHT_FOR_POINT, cx, cy);
+                if (!std::isfinite(cz) || cz < -100.0f || cz > 2000.0f) cz = p.z;
+                if (callNative<bool>(N_IS_POINT_ON_ROAD, Vector3{cx, cy, cz, 0.0f})) {
+                    dest = Vector3{cx, cy, cz + 0.5f, 0.0f};
+                    found = true;
+                }
+            }
+            if (found) break;
+        }
+    }
+    if (!found && nativeExists(N_FIND_CLOSEST_NAVMESH)) {
+        const Vector3 r = callNative<Vector3>(N_FIND_CLOSEST_NAVMESH, p, 120.0f, 0);
+        if (std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.z) &&
+            (std::fabs(r.x) > 0.01f || std::fabs(r.y) > 0.01f || std::fabs(r.z) > 0.01f)) {
+            dest = Vector3{r.x, r.y, r.z + 0.5f, 0.0f};
+            found = true;
+        }
+    }
+    if (!found) return false;
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, dest);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, dest, false, false, false, h);
+    if (callNative<bool>(N_IS_ENTITY_A_VEHICLE, target)) {
+        callNative<bool>(N_SET_VEHICLE_ON_GROUND_PROPERLY, target, false, 0, false);
+    } else if (nativeExists(N_PLACE_ENTITY_ON_GROUND)) {
+        callNative<bool>(N_PLACE_ENTITY_ON_GROUND, target, false);
+    }
+    logGame("road: teleported");
+    return true;
+}
+
+bool bringLastVehicle() {
+    Entity ped = playerPed();
+    if (!exists(ped)) return false;
+    if (!nativeExists(N_GET_PLAYERS_LAST_VEHICLE)) return false;
+    const Entity veh = callNative<Entity>(N_GET_PLAYERS_LAST_VEHICLE);
+    if (!exists(veh)) return false;
+    const Vector3 p = coords(ped);
+    const float h = heading(ped);
+    Vector3 dest{};
+    dest.x = p.x - std::sin(h) * 5.0f;
+    dest.y = p.y + std::cos(h) * 5.0f;
+    dest.z = p.z;
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, dest);
+    const Vector3 stop{0.0f, 0.0f, 0.0f, 0.0f};
+    callNative<void>(N_SET_ENTITY_VELOCITY, veh, stop);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, veh, dest, false, false, false, h);
+    callNative<bool>(N_SET_VEHICLE_ON_GROUND_PROPERLY, veh, false, 0, false);
+    unlockVehicleEntity(veh);
+    logGame("vehicle: brought last vehicle to player");
+    return true;
+}
+
+void vehicleInvisibleTick(Entity veh, bool on) {
+    static Entity s_veh{};
+    static bool s_hidden = false;
+    if (!on) {
+        if (s_hidden && exists(s_veh)) callNative<void>(N_SET_ENTITY_VISIBLE, s_veh, true);
+        s_veh = {};
+        s_hidden = false;
+        return;
+    }
+    if (!exists(veh)) return;
+    if (veh != s_veh) {
+        if (s_hidden && exists(s_veh)) callNative<void>(N_SET_ENTITY_VISIBLE, s_veh, true);
+        s_veh = veh;
+    }
+    callNative<void>(N_SET_ENTITY_VISIBLE, veh, false);
+    s_hidden = true;
+}
+
 }  // namespace game
