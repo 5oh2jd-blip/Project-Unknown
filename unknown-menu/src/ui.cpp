@@ -425,7 +425,8 @@ void drawPuLogo(float x, float y, float h, uint32_t accent, uint32_t accentDim) 
 // Phone app screen drawn over the game phone's own screen rectangle. It shows
 // the same MenuState and menu list as the F2 panel, so both always match.
 void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
-               uint32_t accent, uint32_t accentDim, bool active, float rx, float ry, float rw, float rh) {
+               uint32_t accent, uint32_t accentDim, bool active, float rx, float ry, float rw, float rh,
+               bool calib) {
     if (cats.empty()) return;
     if (st.cat < 0 || st.cat >= static_cast<int>(cats.size())) st.cat = 0;
     if (st.page < 0 || st.page > 2) st.page = 0;
@@ -663,7 +664,9 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
     drawRect(rowX, footerTop, rowW, 0.0006f, C_LINE);
     const bool isPad = (g_inputKind == 1 || g_inputKind == 2);
     const char* hint = "";
-    if (isPad) {
+    if (calib) {
+        hint = "Arrows Move  Shift+Arrows Size  Ctrl Fine  F4 Done";
+    } else if (isPad) {
         if (st.page == 2) hint = "D-pad Move/Change  A Use  B Back";
         else if (st.page == 1) hint = "D-pad Select  A Open  B Back";
         else hint = "D-pad Select  A Open  B Close";
@@ -672,7 +675,7 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
         else if (st.page == 1) hint = "W/S Select  Enter Open  Bksp Back";
         else hint = "W/S Select  Enter Open  Bksp Close";
     }
-    textFit(hint, centerX, footerTop + ph * 0.020f, ph * 0.021f, rowW, C_DIM, 1);
+    textFit(hint, centerX, footerTop + ph * 0.020f, ph * 0.021f, rowW, calib ? accent : C_DIM, 1);
     if (status && status[0] && statusAge < 4.0f) {
         uint32_t a = 0xFF;
         if (statusAge > 3.0f) a = static_cast<uint32_t>((4.0f - statusAge) * 255.0f) & 0xFF;
@@ -701,6 +704,15 @@ void drawPhone(const std::vector<MenuCategory>& cats, MenuState& st, const char*
         textFit(shown, bx + bw * 0.06f, by + bh * 0.36f, ph * 0.034f, bw * 0.88f, g_textLen > 0 ? C_TEXT : C_MUTED, 0);
         textFit("Enter Spawn  Bksp Delete  Esc Cancel", bx + bw * 0.06f, by + bh * 0.78f, ph * 0.020f,
                 bw * 0.88f, C_DIM, 0);
+    }
+
+    if (calib) {
+        const float bt = ph * 0.004f;
+        const float bx = bt / g_aspect;
+        drawRect(px, py, pw, bt, accent);
+        drawRect(px, py + ph - bt, pw, bt, accent);
+        drawRect(px, py, bx, ph, accent);
+        drawRect(px + pw - bx, py, bx, ph, accent);
     }
 
     clipEnd();
@@ -743,7 +755,7 @@ void notice(const char* text, float seconds) {
 
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
           bool showSpeedo, float speedMps, int speedUnit, bool phoneOpen, bool phoneActive,
-          float phoneX, float phoneY, float phoneW, float phoneH) {
+          float phoneX, float phoneY, float phoneW, float phoneH, bool phoneCalib) {
     const ULONGLONG now = GetTickCount64();
     float dt = g_anim.lastFrame ? static_cast<float>(now - g_anim.lastFrame) / 1000.0f : 0.016f;
     g_anim.lastFrame = now;
@@ -1232,7 +1244,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     }  // if (st.open)
 
     if (phoneOpen)
-        drawPhone(cats, st, status, statusAge, accent, accentDim, phoneActive, phoneX, phoneY, phoneW, phoneH);
+        drawPhone(cats, st, status, statusAge, accent, accentDim, phoneActive, phoneX, phoneY, phoneW, phoneH,
+                  phoneCalib);
 }
 
 uint32_t accentColor() {

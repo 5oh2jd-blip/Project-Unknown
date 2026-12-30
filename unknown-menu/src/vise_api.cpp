@@ -419,6 +419,14 @@ bool phoneOverlaySet(bool active) {
     return true;
 }
 
+bool phoneSetScreenRect(float x, float y, float w, float h) {
+    if (!ensureGameUi()) return false;
+    if (!hasGuiField(offsetof(vise_gameui_api_v1, phone_set_screen_rect), sizeof(g_gui.phone_set_screen_rect)) ||
+        !g_gui.phone_set_screen_rect)
+        return false;
+    return g_gui.phone_set_screen_rect(g_gui.ctx, x, y, w, h) == VISE_OK;
+}
+
 PhoneRect phoneScreenRect() {
     PhoneRect r;
     if (!g_guiReady || !g_gui.phone_screen_rect) return r;

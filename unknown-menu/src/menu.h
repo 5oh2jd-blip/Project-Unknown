@@ -98,7 +98,7 @@ namespace ui {
 void init(void* module);
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
           bool showSpeedo, float speedMps, int speedUnit, bool phoneOpen, bool phoneActive,
-          float phoneX, float phoneY, float phoneW, float phoneH);
+          float phoneX, float phoneY, float phoneW, float phoneH, bool phoneCalib);
 // Current theme accent as 0xRRGGBB (used by the phone app icon).
 uint32_t accentColor();
 // Big message across the middle of the screen (shown even when the menu is closed).

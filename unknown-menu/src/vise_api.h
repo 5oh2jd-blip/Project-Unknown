@@ -36,5 +36,6 @@ uint32_t phoneAppPollOpened();
 bool phoneIsOpen();
 bool phoneOverlaySet(bool active);
 PhoneRect phoneScreenRect();
+bool phoneSetScreenRect(float x, float y, float w, float h);
 
 }  // namespace puapi

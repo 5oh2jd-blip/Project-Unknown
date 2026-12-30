@@ -277,3 +277,9 @@ helper scripts for this game build.
 - The app icon and the app screen use the current menu theme color.
 - Removed: the old Phone Menu overlay, the F3 key, the LB + Y combo and the SYSTEM > MAIN > Phone Menu setting. The old `phone_menu` line in `settings.ini` is ignored.
 - Screen Effect options are unchanged in this version.
+## Version 0.9.30 (phone app frame calibration)
+- Fix: The phone app now uses a saved screen frame for its position and size inside the game phone. You can line it up with the phone screen.
+- New: Frame calibration. Open the Project Unknown app on the game phone, then press F4. Arrow keys move the frame. Shift + arrow keys change the size. Hold Ctrl for fine steps. Press F4 again to save. The frame is saved in `settings.ini` as `phone_x`, `phone_y`, `phone_w` and `phone_h`.
+- New: SYSTEM > MAIN has "Reset Phone App Frame" to restore the default frame and "Phone App Frame Help" to show the controls.
+- The app now logs its frame in `menu.log` when it opens (lines starting with `phoneapp:`).
+- Screen Effect options are unchanged in this version.
