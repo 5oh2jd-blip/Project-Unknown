@@ -43,6 +43,28 @@ Color clr(uint32_t rgba) {
 uint32_t withA(uint32_t rgb, uint32_t alpha) {
     return ((alpha & 0xFFu) << 24) | (rgb & 0x00FFFFFFu);
 }
+
+uint32_t blendRgb(uint32_t fg, uint32_t bg, uint32_t alpha) {
+    const uint32_t inv = 255u - (alpha & 0xFFu);
+    const uint32_t r = (((fg >> 16) & 0xFFu) * alpha + ((bg >> 16) & 0xFFu) * inv) / 255u;
+    const uint32_t g = (((fg >> 8) & 0xFFu) * alpha + ((bg >> 8) & 0xFFu) * inv) / 255u;
+    const uint32_t b = ((fg & 0xFFu) * alpha + (bg & 0xFFu) * inv) / 255u;
+    return (r << 16) | (g << 8) | b;
+}
+
+double linearChannel(uint32_t c) {
+    const double s = static_cast<double>(c) / 255.0;
+    return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+}
+
+// Picks white or near-black text with the stronger contrast on a theme colour.
+uint32_t textOn(uint32_t rgb) {
+    const double lum = 0.2126 * linearChannel((rgb >> 16) & 0xFFu) + 0.7152 * linearChannel((rgb >> 8) & 0xFFu) +
+                       0.0722 * linearChannel(rgb & 0xFFu);
+    const double withWhite = 1.05 / (lum + 0.05);
+    const double withDark = (lum + 0.05) / (0.0527);
+    return withDark >= withWhite ? 0xFF0A0A12u : 0xFFFFFFFFu;
+}
 std::wstring widen(const std::string& s) {
     if (s.empty()) return std::wstring();
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
@@ -288,14 +310,15 @@ void renderFlat(const PhoneRenderData& d, uint8_t* out) {
                 const float iconW = iconH;
                 const float iconX = rowX + rowW * 0.050f;
                 const float iconY = y + (rowBox - iconH) * 0.5f;
-                fillRound(g, iconX, iconY, iconW, iconH, iconH * 0.25f,
-                          row.selected ? accent : withA(d.accentDim, 0xE8));
+                const uint32_t iconBg = row.selected ? (d.accent & 0x00FFFFFFu)
+                                                     : blendRgb(d.accentDim & 0x00FFFFFFu, 0xFF08080Cu, 0xE8u);
+                fillRound(g, iconX, iconY, iconW, iconH, iconH * 0.25f, withA(iconBg, 0xFF));
                 char letter[2] = {row.name.empty() ? '?' : row.name[0], '\0'};
                 const std::wstring wsLetter = widen(std::string(letter));
                 const float lsize = iconH * 0.62f;
                 const float lw = measureWidth(g, wsLetter, lsize, 0);
                 drawText(g, wsLetter, iconX + iconW * 0.5f - lw * 0.5f, iconY + (iconH - lsize * 0.72f) * 0.5f - 1.0f,
-                         lsize, 0xFFFFFFFFu, 0, 0, 0.0f);
+                         lsize, textOn(iconBg), 0, 0, 0.0f);
                 const float tx = iconX + iconW + rowW * 0.038f;
                 const float maxW = rowX + rowW - tx - rowW * 0.12f;
                 const float ty = textTop(y, rowBox, ts);
@@ -332,7 +355,7 @@ void renderFlat(const PhoneRenderData& d, uint8_t* out) {
                     const float kpad = (th - kh) * 0.5f;
                     const float kx = row.toggleOn ? swx + tw - kh - kpad : swx + kpad;
                     fillRound(g, kx, swy + (th - kh) * 0.5f, kh, kh, kh * 0.5f,
-                              row.toggleOn ? 0xFFFFFFFFu : 0xFF9A9AA4u);
+                              row.toggleOn ? textOn(d.accent & 0x00FFFFFFu) : 0xFF9A9AA4u);
                 } else if (row.kind == 3) {
                     const std::wstring wv = widen(row.right);
                     const float chMax = rowW * 0.54f;

@@ -293,3 +293,7 @@ helper scripts for this game build.
 - New: The Project Unknown app icon on the game phone home screen now follows the menu theme color. Change the theme and the icon takes the new color the next time the phone home screen loads.
 - New: The phone app header subtitle now says "by whosjono" instead of "COMPLETE MENU".
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.33 (phone app theme contrast)
+- Fix: The phone app now picks white or dark letters and toggle knobs to fit the theme color. Bright themes (White, Gold, Lime, Cyan, Sky, Orange, Pink) no longer have hard-to-read text or hidden toggle knobs in the phone app.
+- Screen Effect options are unchanged in this version.
