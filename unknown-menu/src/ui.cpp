@@ -871,7 +871,9 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         if (std::strcmp(cat.name, "CREDITS") == 0) {
             textFit("CREDITS", rxc, titleY, 0.0112f * S, rw, accent, 0);
             drawRect(rxc, listTop - 0.0016f * S, rw, 0.0008f * S, C_LINE);
-            static const char* const kUrls[] = {"https://github.com/larp-more-better/larp-more-better",
+            static const char* const kUrls[] = {"https://github.com/letilav0/VISE",
+                                                 "https://github.com/0x000NULL/vicehook",
+                                                 "https://github.com/larp-more-better/larp-more-better",
                                                  "https://github.com/ACDevkit/Kerosene",
                                                  "https://www.1001fonts.com/craze-font.html",
                                                  "https://www.1001fonts.com/valty-demo-font.html"};
@@ -882,8 +884,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             const int count = static_cast<int>(cat.items.size());
             if (sel < 0) sel = 0;
             if (sel >= count) sel = count - 1;
-            const float rowH = 0.048f * S;
-            const float rowStep = 0.054f * S;
+            const float rowH = 0.035f * S;
+            const float rowStep = 0.0395f * S;
             const float rowsY = listTop + 0.028f * S;
             const float targetY = rowsY + (sel > 0 ? sel * rowStep : 0.0f);
             if (scopeChanged) g_anim.selY = targetY;
@@ -896,15 +898,15 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             for (int i = 0; i < count && i < urlCount; ++i) {
                 const float y = rowsY + i * rowStep;
                 const bool selected = (i == sel);
-                textFit(cat.items[i].name, rxc + 0.007f * S, y + 0.0030f * S, 0.0104f * S, rw - 0.020f * S,
+                textFit(cat.items[i].name, rxc + 0.007f * S, y + 0.0020f * S, 0.0096f * S, rw - 0.020f * S,
                         selected ? C_TEXT : C_ITEM, 0);
                 const char* url = kUrls[i];
                 const float avail = rw - 0.022f * S;
-                const float size = fitSize(url, 0.0080f * S, avail);
-                text(url, rxc + 0.007f * S, y + 0.0180f * S, size, selected ? accent : C_DIM, 0);
-                text(">", rxc + rw - 0.007f * S, y + 0.0115f * S, 0.0104f * S, selected ? accent : C_MUTED, 2);
+                const float size = fitSize(url, 0.0070f * S, avail);
+                text(url, rxc + 0.007f * S, y + 0.0148f * S, size, selected ? accent : C_DIM, 0);
+                text(">", rxc + rw - 0.007f * S, y + 0.0100f * S, 0.0096f * S, selected ? accent : C_MUTED, 2);
             }
-            textFit("Select a name and press Enter / A to open the link.", rxc, listTop + 0.242f * S, 0.0074f * S,
+            textFit("Select a name and press Enter / A to open the link.", rxc, listTop + 0.266f * S, 0.0068f * S,
                     rw, C_MUTED, 0);
         } else {
             const std::vector<MenuItem>* items = nullptr;

@@ -9,6 +9,14 @@ and uses its own code and layout.
 - Colors: dark grey and red
 - Data folder: `plugins\Project Unknown\` (settings, logo, `menu.log`)
 
+
+## Credits
+- VISE (letilav0) - https://github.com/letilav0/VISE
+- ViceHook (0x000NULL) - https://github.com/0x000NULL/vicehook
+- Larp More Better - https://github.com/larp-more-better/larp-more-better
+- Kerosene (ACDevkit) - https://github.com/ACDevkit/Kerosene
+- Third-party notices bundled with ViceHook: `sdk/vicehook/NOTICE.md`
+
 ## Build
 
 Run `build.bat`. It writes `build\ProjectUnknown.asi`. It needs the ViceHook
@@ -296,4 +304,9 @@ helper scripts for this game build.
 
 ## Version 0.9.33 (phone app theme contrast)
 - Fix: The phone app now picks white or dark letters and toggle knobs to fit the theme color. Bright themes (White, Gold, Lime, Cyan, Sky, Orange, Pink) no longer have hard-to-read text or hidden toggle knobs in the phone app.
+- Screen Effect options are unchanged in this version.
+
+## Version 0.9.34 (GitHub credits)
+- New: The in-game CREDITS page now lists VISE, ViceHook, Larp More Better and Kerosene with their GitHub links. Select a name and press Enter / A to open the link.
+- Updated: README.md, CREDITS.md and the plugin README list the same GitHub credits with names and links.
 - Screen Effect options are unchanged in this version.

@@ -4,7 +4,11 @@ Project Unknown - by whosjono (https://github.com/whosjono)
 
 The same credits as the in-game CREDITS page:
 
+- **VISE** (letilav0) - https://github.com/letilav0/VISE
+- **ViceHook** (0x000NULL) - https://github.com/0x000NULL/vicehook
 - **Larp More Better** - https://github.com/larp-more-better/larp-more-better
-- **Kerosene** - https://github.com/ACDevkit/Kerosene
+- **Kerosene** (ACDevkit) - https://github.com/ACDevkit/Kerosene
 - **Pian45 Studio (Craze font)** - https://www.1001fonts.com/craze-font.html
 - **Pandeka Foundry (Valty font)** - https://www.1001fonts.com/valty-demo-font.html
+
+ViceHook's bundled third-party notices are in `sdk/vicehook/NOTICE.md`.

@@ -9,7 +9,7 @@ A VISE mod menu for GTA VI 1.0.2.1 (larp-more-better 0.9.x).
 
 See `unknown-menu/README.md` for the build steps, install steps and the version list.
 
-Current version: 0.9.33
+Current version: 0.9.34
 
 GitHub: https://github.com/whosjono/Project-Unknown
 
@@ -17,9 +17,11 @@ GitHub: https://github.com/whosjono/Project-Unknown
 
 Project Unknown - by whosjono (https://github.com/whosjono)
 
+- **VISE** (letilav0) - https://github.com/letilav0/VISE
+- **ViceHook** (0x000NULL) - https://github.com/0x000NULL/vicehook
 - **Larp More Better** - https://github.com/larp-more-better/larp-more-better
-- **Kerosene** - https://github.com/ACDevkit/Kerosene
+- **Kerosene** (ACDevkit) - https://github.com/ACDevkit/Kerosene
 - **Pian45 Studio (Craze font)** - https://www.1001fonts.com/craze-font.html
 - **Pandeka Foundry (Valty font)** - https://www.1001fonts.com/valty-demo-font.html
 
-See `CREDITS.md` for the same list.
+See `CREDITS.md` for the same list. ViceHook's bundled third-party notices are in `sdk/vicehook/NOTICE.md`.

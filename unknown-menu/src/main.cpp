@@ -862,6 +862,16 @@ void openUrl(const wchar_t* url) {
     ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+void actLinkVise() {
+    openUrl(L"https://github.com/letilav0/VISE");
+    setStatus("Opening VISE on GitHub.");
+}
+
+void actLinkViceHook() {
+    openUrl(L"https://github.com/0x000NULL/vicehook");
+    setStatus("Opening ViceHook on GitHub.");
+}
+
 void actLinkLarp() {
     openUrl(L"https://github.com/larp-more-better/larp-more-better");
     setStatus("Opening Larp More Better on GitHub.");
@@ -1354,8 +1364,10 @@ void buildMenu() {
 
     MenuCategory credits;
     credits.name = "CREDITS";
+    credits.items.push_back(MenuItem::makeAction("VISE (letilav0)", actLinkVise));
+    credits.items.push_back(MenuItem::makeAction("ViceHook (0x000NULL)", actLinkViceHook));
     credits.items.push_back(MenuItem::makeAction("Larp More Better", actLinkLarp));
-    credits.items.push_back(MenuItem::makeAction("Kerosene", actLinkKerosene));
+    credits.items.push_back(MenuItem::makeAction("Kerosene (ACDevkit)", actLinkKerosene));
     credits.items.push_back(MenuItem::makeAction("Pian45 Studio (Craze font)", actLinkCraze));
     credits.items.push_back(MenuItem::makeAction("Pandeka Foundry (Valty font)", actLinkValty));
     g_menu.push_back(credits);
