@@ -132,26 +132,6 @@ bool g_phoneOpen = false;   // in-game phone app screen open
 int g_activeUi = 0;         // 0 = F2 menu, 1 = phone app
 ULONGLONG g_phoneBlockUntil = 0;
 ULONGLONG g_phoneClosedAt = 0;
-float g_phoneX = 0.775f, g_phoneY = 0.445f, g_phoneW = 0.175f, g_phoneH = 0.485f;
-bool g_phoneCalib = false;
-
-void clampPhoneFrame() {
-    if (!(g_phoneW >= 0.06f)) g_phoneW = 0.06f;
-    if (g_phoneW > 0.60f) g_phoneW = 0.60f;
-    if (!(g_phoneH >= 0.15f)) g_phoneH = 0.15f;
-    if (g_phoneH > 0.95f) g_phoneH = 0.95f;
-    if (g_phoneX < 0.0f) g_phoneX = 0.0f;
-    if (g_phoneY < 0.0f) g_phoneY = 0.0f;
-    if (g_phoneX + g_phoneW > 1.0f) g_phoneX = 1.0f - g_phoneW;
-    if (g_phoneY + g_phoneH > 1.0f) g_phoneY = 1.0f - g_phoneH;
-    if (g_phoneX < 0.0f) g_phoneX = 0.0f;
-    if (g_phoneY < 0.0f) g_phoneY = 0.0f;
-}
-
-void applyPhoneFrame() {
-    clampPhoneFrame();
-    puapi::phoneSetScreenRect(g_phoneX, g_phoneY, g_phoneW, g_phoneH);
-}
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -466,11 +446,7 @@ void saveSettings() {
                  "ui_r=%d\n"
                  "ui_g=%d\n"
                  "ui_b=%d\n"
-                 "ui_transparency=%d\n"
-                 "phone_x=%d\n"
-                 "phone_y=%d\n"
-                 "phone_w=%d\n"
-                 "phone_h=%d\n",
+                 "ui_transparency=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -491,9 +467,7 @@ void saveSettings() {
                  g_bulletproof ? 1 : 0, g_fireproof ? 1 : 0, g_explosionproof ? 1 : 0, g_meleeproof ? 1 : 0,
                  g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
                  static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
-                 g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex,
-                 static_cast<int>(g_phoneX * 10000.0f + 0.5f), static_cast<int>(g_phoneY * 10000.0f + 0.5f),
-                 static_cast<int>(g_phoneW * 10000.0f + 0.5f), static_cast<int>(g_phoneH * 10000.0f + 0.5f));
+                 g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex);
     std::fclose(f);
 }
 
@@ -566,10 +540,6 @@ void loadSettings() {
         else if (std::strcmp(key, "ui_g") == 0) g_uiCustomG = value;
         else if (std::strcmp(key, "ui_b") == 0) g_uiCustomB = value;
         else if (std::strcmp(key, "ui_transparency") == 0) g_uiTransparencyIndex = value;
-        else if (std::strcmp(key, "phone_x") == 0) g_phoneX = static_cast<float>(value) / 10000.0f;
-        else if (std::strcmp(key, "phone_y") == 0) g_phoneY = static_cast<float>(value) / 10000.0f;
-        else if (std::strcmp(key, "phone_w") == 0) g_phoneW = static_cast<float>(value) / 10000.0f;
-        else if (std::strcmp(key, "phone_h") == 0) g_phoneH = static_cast<float>(value) / 10000.0f;
         else if (std::strcmp(key, "focus") == 0) g_focus = value != 0;
         else if (std::strcmp(key, "gravity") == 0) g_gravityIndex = value;
         else if (std::strcmp(key, "traffic") == 0) g_trafficIndex = value;
@@ -602,7 +572,6 @@ void loadSettings() {
         else if (std::strcmp(key, "auto_flip") == 0) g_autoFlip = value != 0;
     }
     std::fclose(f);
-    clampPhoneFrame();
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
     if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
@@ -829,23 +798,6 @@ void actUiResetPos() {
     g_uiOffY = 0.0f;
     saveSettings();
     setStatus("Menu position reset.");
-}
-
-void actResetPhoneFrame() {
-    g_phoneX = 0.775f;
-    g_phoneY = 0.445f;
-    g_phoneW = 0.175f;
-    g_phoneH = 0.485f;
-    applyPhoneFrame();
-    saveSettings();
-    setStatus("Phone app frame reset.");
-}
-
-void actPhoneFrameHelp() {
-    const char* msg = "Open the phone app, then press F4. Arrows move the app frame. Shift+arrows change its size. Ctrl is fine. Press F4 again to save.";
-    appendLog("phoneapp: frame help shown");
-    setStatus(msg);
-    ui::notice("Phone app frame: open the app, press F4, use arrows and Shift+arrows, then F4 to save.", 9.0f);
 }
 
 void noclipStart() {
@@ -1382,8 +1334,6 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
         page.items.push_back(MenuItem::makeAction("Move Right", actUiRight));
         page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
-        page.items.push_back(MenuItem::makeAction("Reset Phone App Frame", actResetPhoneFrame));
-        page.items.push_back(MenuItem::makeAction("Phone App Frame Help", actPhoneFrameHelp));
         page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
         page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
         page.items.push_back(MenuItem::makeChoice("Transparency", &g_uiTransparencyIndex, kUiTransparencyNames,
@@ -1931,20 +1881,8 @@ void useItem(MenuItem& it, int adjust) {
     }
 }
 
-void endPhoneCalibration() {
-    if (!g_phoneCalib) return;
-    g_phoneCalib = false;
-    applyPhoneFrame();
-    saveSettings();
-    char fb[192];
-    std::snprintf(fb, sizeof(fb), "phoneapp: frame saved x=%.4f y=%.4f w=%.4f h=%.4f", g_phoneX, g_phoneY, g_phoneW, g_phoneH);
-    appendLog(fb);
-    setStatus("Phone app frame saved.");
-}
-
 void closePhoneApp(bool releaseOverlay) {
     if (!g_phoneOpen) return;
-    if (g_phoneCalib) endPhoneCalibration();
     g_phoneOpen = false;
     g_textMode = false;
     g_phoneBlockUntil = GetTickCount64() + 250;
@@ -1960,16 +1898,11 @@ void phoneAppTick() {
     if (puapi::phoneAppPollOpened() != 0 && !g_phoneOpen) {
         g_phoneOpen = true;
         g_textMode = false;
-        g_phoneCalib = false;
         g_state.page = 0;
         if (!g_state.open) g_activeUi = 1;
         g_phoneClosedAt = 0;
-        applyPhoneFrame();
         puapi::phoneOverlaySet(true);
-        char fb[192];
-        std::snprintf(fb, sizeof(fb), "phoneapp: opened from phone (frame=%.4f,%.4f,%.4f,%.4f)", g_phoneX, g_phoneY,
-                      g_phoneW, g_phoneH);
-        appendLog(fb);
+        appendLog("phoneapp: opened from phone");
         setStatus("Project Unknown ready.");
     }
     if (!g_phoneOpen) return;
@@ -2003,51 +1936,6 @@ void processKeys() {
             continue;
         }
         if (!g_state.open && !g_phoneOpen) continue;
-        if (vk == VK_F4 && g_phoneOpen && g_activeUi == 1) {
-            if (g_phoneCalib) {
-                endPhoneCalibration();
-            } else {
-                g_phoneCalib = true;
-                g_textMode = false;
-                setStatus("App frame: arrows move, Shift+arrows size, Ctrl fine.");
-            }
-            continue;
-        }
-        if (g_phoneCalib) {
-            if (!g_phoneOpen || g_activeUi != 1) {
-                endPhoneCalibration();
-                continue;
-            }
-            if (vk == VK_ESCAPE) {
-                endPhoneCalibration();
-                continue;
-            }
-            const float step = (GetKeyState(VK_CONTROL) & 0x8000) ? 0.001f : 0.004f;
-            const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            bool changed = false;
-            if (vk == VK_LEFT) {
-                if (shift) g_phoneW -= step;
-                else g_phoneX -= step;
-                changed = true;
-            } else if (vk == VK_RIGHT) {
-                if (shift) g_phoneW += step;
-                else g_phoneX += step;
-                changed = true;
-            } else if (vk == VK_UP) {
-                if (shift) g_phoneH -= step;
-                else g_phoneY -= step;
-                changed = true;
-            } else if (vk == VK_DOWN) {
-                if (shift) g_phoneH += step;
-                else g_phoneY += step;
-                changed = true;
-            }
-            if (changed) {
-                clampPhoneFrame();
-                applyPhoneFrame();
-            }
-            continue;
-        }
         if (g_textMode) {
             if (vk == VK_ESCAPE) {
                 g_textMode = false;
@@ -2408,10 +2296,8 @@ void initOnce() {
     puapi::setLogSink(appendLog);
 
     loadSettings();
-    applyPhoneFrame();
     g_phoneOpen = false;
     g_activeUi = 0;
-    g_phoneCalib = false;
     buildMenu();
     ui::init(g_module);
     inblock::init();
@@ -2471,7 +2357,7 @@ void scriptMain() {
         }
         const float age = static_cast<float>(GetTickCount64() - g_statusTick) / 1000.0f;
         ui::draw(g_menu, g_state, g_status, age, g_showSpeedo, g_speedMps, g_speedUnitIndex, g_phoneOpen,
-                 g_activeUi == 1, g_phoneX, g_phoneY, g_phoneW, g_phoneH, g_phoneCalib);
+                 g_activeUi == 1);
         WAIT(0);
     }
 }

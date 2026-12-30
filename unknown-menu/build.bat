@@ -53,7 +53,7 @@ if not defined VHLIBDIR (
 )
 
 echo Building ProjectUnknown.asi ...
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib shell32.lib hid.lib setupapi.lib winhttp.lib /OUT:build\ProjectUnknown.asi > build\cl.log 2>&1
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib gdiplus.lib user32.lib shell32.lib hid.lib setupapi.lib winhttp.lib /OUT:build\ProjectUnknown.asi > build\cl.log 2>&1
 set "CL_ERR=%errorlevel%"
 type build\cl.log
 if not "%CL_ERR%"=="0" goto fail

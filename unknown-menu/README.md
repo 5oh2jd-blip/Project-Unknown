@@ -283,3 +283,8 @@ helper scripts for this game build.
 - New: SYSTEM > MAIN has "Reset Phone App Frame" to restore the default frame and "Phone App Frame Help" to show the controls.
 - The app now logs its frame in `menu.log` when it opens (lines starting with `phoneapp:`).
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.31 (phone app fits the phone screen)
+- Fix: The phone app now matches the real phone screen in the game. It is drawn flat and fitted to the tilted screen, so it sits on the phone glass without lining it up by hand.
+- Removed: the phone app frame calibration (F4), the saved `phone_x`, `phone_y`, `phone_w` and `phone_h` settings, and SYSTEM > MAIN > "Reset Phone App Frame" and "Phone App Frame Help". The frame is now built in and works for all users.
+- Screen Effect options are unchanged in this version.
