@@ -91,8 +91,23 @@ int g_wmSlotIndex = 0;
 int g_wmPartIndex = 0;
 int g_wmPartPage = 0;
 int g_wsTypePage = 0;
-float g_bodyVal[kBodySliderCount] = {};
-uint8_t g_bodySet[kBodySliderCount] = {};
+// Body sliders are kept for each story character: [0] Jason, [1] Lucia. The caps are wider
+// than before (-2.0 to +5.0): the game's setter takes them, as Save Garage shows.
+constexpr float kBodyMin = -2.0f, kBodyMax = 5.0f;
+constexpr int kBodyChars = 2;
+float g_bodyVal[kBodyChars][kBodySliderCount] = {};
+uint8_t g_bodySet[kBodyChars][kBodySliderCount] = {};
+int g_bodyWho = 0;  // the character shown last: 0 Jason, 1 Lucia
+
+// The character to show & change now: the story character played, or the last one for a model.
+int bodyWho() {
+    const Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        const int w = game::storyCharacter(ped);
+        if (w == 0 || w == 1) g_bodyWho = w;
+    }
+    return g_bodyWho;
+}
 int g_vjumpHeightIndex = 2;
 bool g_vehicleGod = false;
 bool g_autoRepair = false;
@@ -771,9 +786,12 @@ void saveSettings() {
     std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
                  g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
     std::fprintf(f, "ws_area=%d\nwpn_cat=%d\nwpn=%d\n", g_wsArea, g_wpnCatIndex, g_wpnIndex);
-    for (int i = 0; i < kBodySliderCount; ++i) {
-        if (g_bodySet[i])
-            std::fprintf(f, "body_%d=%d\n", i, static_cast<int>(std::lround(g_bodyVal[i] * 100.0f)));
+    for (int w = 0; w < kBodyChars; ++w) {
+        for (int i = 0; i < kBodySliderCount; ++i) {
+            if (g_bodySet[w][i])
+                std::fprintf(f, "body_%c_%d=%d\n", w == 0 ? 'j' : 'l', i,
+                             static_cast<int>(std::lround(g_bodyVal[w][i] * 100.0f)));
+        }
     }
     for (int i = 0; i < 4; ++i) {
         if (g_savedModelKeys[i])
@@ -849,14 +867,27 @@ void loadSettings() {
         else if (std::strcmp(key, "ws_area") == 0) g_wsArea = value;
         else if (std::strcmp(key, "wpn_cat") == 0) g_wpnCatIndex = value;
         else if (std::strcmp(key, "wpn") == 0) g_wpnIndex = value;
-        else if (std::strncmp(key, "body_", 5) == 0) {
+        else if (std::strncmp(key, "body_j_", 7) == 0 || std::strncmp(key, "body_l_", 7) == 0) {
+            const int w = key[5] == 'j' ? 0 : 1;
+            const int bi = std::atoi(key + 7);
+            if (bi >= 0 && bi < kBodySliderCount) {
+                float bv = static_cast<float>(value) / 100.0f;
+                if (bv < kBodyMin) bv = kBodyMin;
+                if (bv > kBodyMax) bv = kBodyMax;
+                g_bodyVal[w][bi] = bv;
+                g_bodySet[w][bi] = 1;
+            }
+        }
+        else if (std::strncmp(key, "body_", 5) == 0) {  // older settings: one set for both characters
             const int bi = std::atoi(key + 5);
             if (bi >= 0 && bi < kBodySliderCount) {
                 float bv = static_cast<float>(value) / 100.0f;
-                if (bv < -0.5f) bv = -0.5f;
-                if (bv > 1.5f) bv = 1.5f;
-                g_bodyVal[bi] = bv;
-                g_bodySet[bi] = 1;
+                if (bv < kBodyMin) bv = kBodyMin;
+                if (bv > kBodyMax) bv = kBodyMax;
+                for (int w = 0; w < kBodyChars; ++w) {
+                    g_bodyVal[w][bi] = bv;
+                    g_bodySet[w][bi] = 1;
+                }
             }
         }
         else if (std::strcmp(key, "nitrous") == 0) g_nitrous = value != 0;
@@ -1788,9 +1819,10 @@ void rebuildWornList() {
 
 void updateBodyLabels() {
     g_bodyLabels.clear();
+    const int w = bodyWho();
     for (int i = 0; i < kBodySliderCount; ++i) {
         char lbl[64];
-        std::snprintf(lbl, sizeof(lbl), "%s: %+.2f", kBodySliders[i].label, g_bodyVal[i]);
+        std::snprintf(lbl, sizeof(lbl), "%s: %+.2f", kBodySliders[i].label, g_bodyVal[w][i]);
         g_bodyLabels.push_back(lbl);
     }
     g_bodyPtrs.clear();
@@ -1802,8 +1834,8 @@ void updateBodyLabels() {
 // A slider with no less control takes the value itself (negative lowers it).
 bool bodyApplySlider(Entity ped, int i, float v) {
     if (!game::exists(ped) || i < 0 || i >= kBodySliderCount) return false;
-    if (v < -0.5f) v = -0.5f;
-    if (v > 1.5f) v = 1.5f;
+    if (v < kBodyMin) v = kBodyMin;
+    if (v > kBodyMax) v = kBodyMax;
     const BodySliderDef& d = kBodySliders[i];
     bool ok = true;
     if (d.less) {
@@ -2306,23 +2338,24 @@ void actRefreshBody() {
 void bodyAdjust(float delta, bool reset) {
     if (g_bodyIndex < 0 || g_bodyIndex >= kBodySliderCount) g_bodyIndex = 0;
     const int i = g_bodyIndex;
-    float v = reset ? 0.0f : g_bodyVal[i] + delta;
-    if (v < -0.5f) v = -0.5f;
-    if (v > 1.5f) v = 1.5f;
+    const int w = bodyWho();
+    float v = reset ? 0.0f : g_bodyVal[w][i] + delta;
+    if (v < kBodyMin) v = kBodyMin;
+    if (v > kBodyMax) v = kBodyMax;
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) {
         setStatus("No player ped.");
         return;
     }
-    g_bodyVal[i] = v;
-    g_bodySet[i] = 1;
+    g_bodyVal[w][i] = v;
+    g_bodySet[w][i] = 1;
     const bool ok = bodyApplySlider(ped, i, v);
     updateBodyLabels();
     saveSettings();
     const BodySliderDef& d = kBodySliders[i];
     char dbg[200];
-    std::snprintf(dbg, sizeof(dbg), "body: %s more=%08X less=%08X = %.2f ok=%d controls=%d", d.label, d.more, d.less, v,
-                  ok ? 1 : 0, bodymod::controlCount(ped));
+    std::snprintf(dbg, sizeof(dbg), "body: %s (%s) more=%08X less=%08X = %.2f ok=%d controls=%d", d.label,
+                  w == 0 ? "Jason" : "Lucia", d.more, d.less, v, ok ? 1 : 0, bodymod::controlCount(ped));
     appendLog(dbg);
     char buf[96];
     std::snprintf(buf, sizeof(buf), "%s: %+.2f%s", d.label, v, ok ? "" : " (not set)");
@@ -2341,16 +2374,17 @@ void actBodyRestoreAll() {
         setStatus("No player ped.");
         return;
     }
+    const int w = bodyWho();
     int okCount = 0;
     for (int i = 0; i < kBodySliderCount; ++i) {
-        g_bodyVal[i] = 0.0f;
-        g_bodySet[i] = 1;
+        g_bodyVal[w][i] = 0.0f;
+        g_bodySet[w][i] = 1;
         if (bodyApplySlider(ped, i, 0.0f)) ++okCount;
     }
     updateBodyLabels();
     saveSettings();
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "All body sliders reset (36 parts, %d set).", okCount);
+    std::snprintf(buf, sizeof(buf), "All body sliders reset for %s (36 parts, %d set).", w == 0 ? "Jason" : "Lucia", okCount);
     appendLog(buf);
     setStatus(buf);
 }
@@ -5500,7 +5534,9 @@ void onChoiceChanged(const MenuItem& it) {
     if (it.choice == &g_bodyIndex) {
         if (g_bodyIndex < 0 || g_bodyIndex >= kBodySliderCount) g_bodyIndex = 0;
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "%s: %+.2f.", kBodySliders[g_bodyIndex].label, g_bodyVal[g_bodyIndex]);
+        const int w = bodyWho();
+        std::snprintf(buf, sizeof(buf), "%s (%s): %+.2f.", kBodySliders[g_bodyIndex].label, w == 0 ? "Jason" : "Lucia",
+                      g_bodyVal[w][g_bodyIndex]);
         setStatus(buf);
         return;
     }
@@ -6126,13 +6162,12 @@ void tickApply() {
     }
     static ULONGLONG nextSlowTick = 0;
     const ULONGLONG now = GetTickCount64();
-    {  // body sliders held every frame: the game puts its own body values back
-        bool anyBody = false;
-        for (int i = 0; i < kBodySliderCount; ++i)
-            if (g_bodySet[i] && g_bodyVal[i] != 0.0f) anyBody = true;
-        if (anyBody) {
+    {  // body sliders held every frame for the story character played: the game puts its own body values back
+        const int w = game::exists(ped) ? game::storyCharacter(ped) : -1;
+        if (w == 0 || w == 1) {
+            g_bodyWho = w;
             for (int i = 0; i < kBodySliderCount; ++i)
-                if (g_bodySet[i] && g_bodyVal[i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[i]);
+                if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
         }
     }
     if (g_sirenTraffic) {

@@ -1839,4 +1839,19 @@ bool deleteAllTrains() {
     return true;
 }
 
+int storyCharacter(Entity ped) {
+    if (!exists(ped)) return -1;
+    constexpr uint32_t kJasonHash = 0x072B3FF4u, kLuciaHash = 0xD058819Fu;
+    const int ch = callNative<int32_t>(0xE14D40F7F7B2B95DULL, ped);  // PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH
+    if (ch == static_cast<int>(kJasonHash)) return 0;
+    if (ch == static_cast<int>(kLuciaHash)) return 1;
+    for (int w = 0; w < 2; ++w) {
+        const Entity pc = callNative<Entity>(0x9A7C26AEB0891C98ULL, w ? kLuciaHash : kJasonHash);  // _CREATE_PERSISTENT_CHARACTER
+        if (!exists(pc)) continue;
+        const Entity idx = callNative<Entity>(0x9351E011CE38F58EULL, pc);  // _GET_PERSCHAR_PED_INDEX
+        if (idx == ped) return w;
+    }
+    return -1;
+}
+
 }  // namespace game

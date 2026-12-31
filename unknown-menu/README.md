@@ -472,3 +472,7 @@ helper scripts for this game build.
 - BODY sliders now write the game's own body values directly (the same route the old menu used). The installed ViceHook's body setter returned false on this game, so the sliders did nothing before.
 - BODY sliders are held every frame, so values the game resets stay set.
 - Weapon customization now uses the slot owner the game's slot search offers when that owner is not on the gun copy read first: it tries the other copies of the gun, then books the part under the offered owner.
+## Version 0.9.61 (body sliders per character; wider body caps)
+- BODY sliders are now saved for each story character: Jason and Lucia each keep their own body values, in settings.ini as body_j_* and body_l_*. Older body_* values load for both.
+- BODY sliders are held for the story character you play now, and switch to that character's own values when the game swaps characters.
+- BODY slider caps are wider: -2.00 to +5.00 instead of -0.50 to +1.50.

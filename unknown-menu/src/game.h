@@ -151,6 +151,9 @@ bool removePartFromVehicle(Entity veh, uint32_t part);
 
 // Batch: clothes through the game's own key builder, and weapon give.  
 int bodyGender(Entity ped);
+// Story character of this ped: 0 Jason, 1 Lucia, -1 another model or none. Uses the game's own
+// persistent-character records (PERSCHAR), so a model you became from MODEL is not one of them.
+int storyCharacter(Entity ped);
 bool buildItemKey(uint32_t item, uint32_t gender, uint32_t pack, uint8_t key[12]);
 bool pedWearsItem(Entity ped, uint32_t item);
 bool wearItemByKey(Entity ped, const uint8_t key[12]);
