@@ -425,3 +425,16 @@ helper scripts for this game build.
 ## Version 0.9.52
 - Vehicle > PAINT now has Save Garage paint colours: SG Paint Slot, SG Colour (669 body and special colours) and Apply SG Colour.
 - Save Garage paint finish names and plate design names now replace generic part names in the workshop, paint type list and part search.
+
+## Version 0.9.53 (loadout, body, clothing and vehicle mods)
+- WEAPON & COMBAT now has a LOADOUT page: choose a weapon category and weapon, then Give Selected Weapon, Refill Ammo for Selected Weapon, Give All Weapons in Category, Give All Weapons (Full Loadout) and Refill All Ammo.
+- LOADOUT also has Weapon Aim Stats: Laser Accuracy (Selected Weapon), Reset Aim Stats (Selected Weapon) and Reset All Aim Stats, using ViceHook weaponStatSet and weaponStatClear.
+- Clothing, hair, NPC clothes and worn pieces now use ViceHook pedWornEquip with the game's 12-byte item key, so items show on the player. A failed equip takes off the old piece of the same category and tries again.
+- The clothing, hair, NPC clothes and worn pieces lists now load automatically when a page opens. Pressing Enter on a worn piece takes it off.
+- CUSTOMIZATION > BODY is now 36 named body sliders (Chest Fat, Breast Size, Belly Fat, Biceps, Hip Width, Neck Muscle and so on) with +0.10, -0.10, +0.25, -0.25, Reset Selected and Reset All Body Parts. Slider values are saved and re-applied.
+- VEHICLE pages are now: MODS AND PAINT, SPAWN, PRESETS & RECENT, MAIN, REPAIR & CLEAN, FUEL & KEYS, DRIVE, HANDLING, STUNTS, LIGHTS & FX. Auto Flip Upright, Lock Doors, Start Engine, Stop Engine, Open All Doors and Close All Doors moved to MAIN.
+- MODS AND PAINT is one page for every vehicle mod: Mod Area (Paint, Performance, Body & Wraps, Wheels & Tires, Interior, Lights & Plates, Extra & Search), Type, Part, Apply Selected, Remove from Type, Search Type Part by Name, Show All Type Parts, Search Any Part by Name, Any Part Result and Apply Any Part Result.
+- In MODS AND PAINT every type is listed separately, with only its own parts: performance types (Engine, Brakes, Transmission, Suspension and so on), body and wrap types, wheel and rim types, and interior types each have their own part list.
+- Paint area types: Primary, Secondary, Third, Fourth and Fifth Paint Colour with the 669 Save Garage colour names, plus Paint Type (Finish).
+- Paint Type (Finish) now applies all three layer parts of the finish, so paint types work. Colour shift finishes are labelled by their film value.
+- menu.log now writes loadout, body slider and wear lines.

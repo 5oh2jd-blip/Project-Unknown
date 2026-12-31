@@ -24,6 +24,9 @@
 #include "ped_data.inc"
 #include "wardrobe_data.inc"
 #include "savegarage_data.inc"
+#include "body_shape_data.inc"
+#include "weapon_data.inc"
+#include "vehicle_paint_data.inc"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -78,6 +81,11 @@ int g_paintFourthIndex = 0;
 int g_paintFifthIndex = 0;
 int g_sgPaintSlotIndex = 0;
 int g_sgColourIndex = 0;
+int g_wsArea = 0;
+int g_wpnCatIndex = 0;
+int g_wpnIndex = 0;
+float g_bodyVal[kBodySliderCount] = {};
+uint8_t g_bodySet[kBodySliderCount] = {};
 int g_vjumpHeightIndex = 2;
 bool g_vehicleGod = false;
 bool g_autoRepair = false;
@@ -748,6 +756,11 @@ void saveSettings() {
                  static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f));
     std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
                  g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
+    std::fprintf(f, "ws_area=%d\nwpn_cat=%d\nwpn=%d\n", g_wsArea, g_wpnCatIndex, g_wpnIndex);
+    for (int i = 0; i < kBodySliderCount; ++i) {
+        if (g_bodySet[i])
+            std::fprintf(f, "body_%d=%d\n", i, static_cast<int>(std::lround(g_bodyVal[i] * 100.0f)));
+    }
     for (int i = 0; i < 4; ++i) {
         if (g_savedModelKeys[i])
             std::fprintf(f, "saved_model_%d=%016llx|%s\n", i, static_cast<unsigned long long>(g_savedModelKeys[i]),
@@ -819,6 +832,19 @@ void loadSettings() {
         else if (std::strcmp(key, "paint_fifth") == 0) g_paintFifthIndex = value;
         else if (std::strcmp(key, "sg_paint_slot") == 0) g_sgPaintSlotIndex = value;
         else if (std::strcmp(key, "sg_colour") == 0) g_sgColourIndex = value;
+        else if (std::strcmp(key, "ws_area") == 0) g_wsArea = value;
+        else if (std::strcmp(key, "wpn_cat") == 0) g_wpnCatIndex = value;
+        else if (std::strcmp(key, "wpn") == 0) g_wpnIndex = value;
+        else if (std::strncmp(key, "body_", 5) == 0) {
+            const int bi = std::atoi(key + 5);
+            if (bi >= 0 && bi < kBodySliderCount) {
+                float bv = static_cast<float>(value) / 100.0f;
+                if (bv < -0.5f) bv = -0.5f;
+                if (bv > 1.5f) bv = 1.5f;
+                g_bodyVal[bi] = bv;
+                g_bodySet[bi] = 1;
+            }
+        }
         else if (std::strcmp(key, "nitrous") == 0) g_nitrous = value != 0;
         else if (std::strcmp(key, "siren") == 0) g_siren = value != 0;
         else if (std::strcmp(key, "infinite_fuel") == 0) g_infiniteFuel = value != 0;
@@ -951,6 +977,9 @@ void loadSettings() {
     if (g_paintFifthIndex < 0 || g_paintFifthIndex >= kPaintCount) g_paintFifthIndex = 0;
     if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
     if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
+    if (g_wsArea < 0 || g_wsArea >= 7) g_wsArea = 0;
+    if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
+    if (g_wpnIndex < 0) g_wpnIndex = 0;
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
     if (g_uiSizeIndex < 0 || g_uiSizeIndex >= kUiSizeCount) g_uiSizeIndex = 1;
     if (g_uiThemeIndex < 0 || g_uiThemeIndex >= kUiThemeCount) g_uiThemeIndex = 0;
@@ -999,11 +1028,6 @@ struct WornEntry {
     uint32_t item = 0;
     uint32_t category = 0;
 };
-struct BodyEntry {
-    uint32_t id = 0;
-    float value = 0.0f;
-    float start = 0.0f;
-};
 
 constexpr int kOutfitSlotCount = 5;
 constexpr int kSavedModelSlotCount = 4;
@@ -1051,10 +1075,12 @@ std::vector<WornEntry> g_worn;
 std::vector<std::string> g_wornLabels;
 std::vector<const char*> g_wornPtrs;
 int g_wornIndex = 0;
-std::vector<BodyEntry> g_body;
 std::vector<std::string> g_bodyLabels;
 std::vector<const char*> g_bodyPtrs;
 int g_bodyIndex = 0;
+std::vector<WeaponDef> g_wpnList;
+std::vector<std::string> g_wpnLabels;
+std::vector<const char*> g_wpnPtrs;
 
 constexpr uint64_t NC_CHANGE_PLAYER_PED = 0x0AB768C90340657CULL;
 constexpr uint64_t NC_GET_PLAYER_INDEX = 0x26A8372BB81C7A4FULL;
@@ -1500,23 +1526,37 @@ const char* const* pedModelOptions(int* count) {
     return ptrs.data();
 }
 
+void rebuildWornList();
+void applyClothingSearch(const char* query);
+void buildHairList(const std::string& query);
+void applySgSearch(const char* query);
+void updateBodyLabels();
+
 const char* const* wornOptions(int* count) {
+    if (g_wornPtrs.empty()) rebuildWornList();
     if (count) *count = static_cast<int>(g_wornPtrs.size());
     return g_wornPtrs.data();
 }
 const char* const* bodyOptions(int* count) {
+    updateBodyLabels();
     if (count) *count = static_cast<int>(g_bodyPtrs.size());
     return g_bodyPtrs.data();
 }
 const char* const* clothOptions(int* count) {
+    if (g_clothPtrs.empty()) {
+        if (g_clothCatIndex < 0 || g_clothCatIndex >= kWardrobeCatCount) g_clothCatIndex = 0;
+        applyClothingSearch("");
+    }
     if (count) *count = static_cast<int>(g_clothPtrs.size());
     return g_clothPtrs.data();
 }
 const char* const* hairOptions(int* count) {
+    if (!g_hairListed) buildHairList("");
     if (count) *count = static_cast<int>(g_hairPtrs.size());
     return g_hairPtrs.data();
 }
 const char* const* sgOptions(int* count) {
+    if (g_sgPtrs.empty()) applySgSearch("");
     if (count) *count = static_cast<int>(g_sgPtrs.size());
     return g_sgPtrs.data();
 }
@@ -1540,6 +1580,24 @@ bool applyFullLook(Entity target, Entity ped) {
     return ok;
 }
 
+int wornBodyGender(Entity ped) {
+    VhWornKey keys[16] = {};
+    const int n = pedWornKeys(ped, keys, 16);
+    for (int i = 0; i < n && i < 16; ++i) {
+        if (keys[i].hasKey) return static_cast<int>(keys[i].key[8] >> 4);
+    }
+    return -1;
+}
+
+bool wornHasItem(Entity ped, uint32_t item) {
+    VhWornPiece buf[128] = {};
+    const int n = pedWorn(ped, buf, 128);
+    for (int i = 0; i < n && i < 128; ++i) {
+        if (buf[i].item == item) return true;
+    }
+    return false;
+}
+
 void wearCatalogItem(const CatItem& ci, const char* what) {
     Entity ped = game::playerPed();
     if (!game::exists(ped)) {
@@ -1547,25 +1605,77 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
         return;
     }
     ensureBackupOutfit(ped);
-    const int coll = callNative<int>(NC_REQUEST_OUTFIT_COLLECTION);
-    if (!coll) {
-        setStatus("Could not start an outfit change.");
+    if (wornHasItem(ped, ci.key)) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Already wearing: %s.", shortLabel(ci.name, 50).c_str());
+        setStatus(buf);
         return;
     }
     const uint32_t state = ci.state ? ci.state : 0x44E21C90u;
-    const uint64_t pair = (static_cast<uint64_t>(state) << 32) | static_cast<uint64_t>(ci.key);
-    const bool copied = callNative<bool>(NC_COPY_PED_OUTFIT_TO_COLLECTION, ped, coll);
-    const bool inserted = callNative<bool>(NC_INSERT_OUTFIT_COLLECTION_ITEM, coll, pair);
-    const bool applied = copied && inserted && outfitApply(ped, static_cast<uint32_t>(coll)) != 0;
-    callNative<void>(NC_RELEASE_OUTFIT_COLLECTION, coll);
-    char dbg[192];
-    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X state %08X copy=%d insert=%d apply=%d", what, ci.key, state,
-                  copied ? 1 : 0, inserted ? 1 : 0, applied ? 1 : 0);
+    int g = wornBodyGender(ped);
+    if (g < 0) g = ci.gender == 1 ? 1 : 0;
+    if (g > 1) g = 0;
+    uint8_t key[12] = {};
+    std::memcpy(key, &ci.key, 4);
+    std::memcpy(key + 4, &state, 4);
+    key[8] = static_cast<uint8_t>((g << 4) | 1);
+    key[9] = 0x04;
+    key[10] = 0x0F;
+    key[11] = 0xFF;
+    bool ok = pedWornEquip(ped, key) != 0;
+    if (!ok) {
+        // Take off the old piece of the same wardrobe category, then try again.
+        VhWornPiece worn[128] = {};
+        const int n = pedWorn(ped, worn, 128);
+        int removed = 0;
+        for (int i = 0; i < n && i < 128; ++i) {
+            if (!worn[i].item || worn[i].item == ci.key) continue;
+            bool same = false;
+            if (const CatItem* old = findCatalogItem(worn[i].item)) {
+                if (old->category == ci.category && ci.source == 0) same = true;
+            }
+            if (!same && ci.source == 1) {
+                for (const SgItem& sg : kSgItems) {
+                    if (sg.key == worn[i].item && sg.cat == ci.category) {
+                        same = true;
+                        break;
+                    }
+                }
+            }
+            if (same && pedWornRemove(ped, worn[i].item)) ++removed;
+        }
+        if (removed > 0) {
+            WAIT(0);
+            ok = pedWornEquip(ped, key) != 0;
+        }
+    }
+    int sameCatRemoved = 0;
+    if (ok) {
+        // Other worn pieces in the same game category are replaced by the new one.
+        VhWornKey now[128] = {};
+        const int n = pedWornKeys(ped, now, 128);
+        uint32_t cat = 0;
+        for (int i = 0; i < n && i < 128; ++i) {
+            if (now[i].item == ci.key) {
+                cat = now[i].category;
+                break;
+            }
+        }
+        if (cat) {
+            for (int i = 0; i < n && i < 128; ++i) {
+                if (now[i].item != ci.key && now[i].category == cat && pedWornRemove(ped, now[i].item)) ++sameCatRemoved;
+            }
+        }
+    }
+    char dbg[200];
+    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X state %08X gender=%u equip=%d sameCatRemoved=%d", what, ci.key, state, g,
+                  ok ? 1 : 0, sameCatRemoved);
     appendLog(dbg);
-    if (applied) {
+    if (ok) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Put on: %s.", shortLabel(ci.name, 60).c_str());
         setStatus(buf);
+        if (!g_wornPtrs.empty()) rebuildWornList();
     } else {
         setStatus("The game could not put that item on.");
     }
@@ -1615,42 +1725,33 @@ void rebuildWornList() {
     if (g_wornIndex >= static_cast<int>(g_worn.size())) g_wornIndex = g_worn.empty() ? 0 : static_cast<int>(g_worn.size()) - 1;
 }
 
-void rebuildBodyList() {
+void updateBodyLabels() {
     g_bodyLabels.clear();
-    g_bodyPtrs.clear();
-    std::vector<BodyEntry> next;
-    const Entity ped = game::playerPed();
-    if (game::exists(ped)) {
-        VhBodyControl buf[128];
-        int n = pedBody(ped, buf, 128);
-        if (n < 0) n = 0;
-        if (n > 128) n = 128;
-        for (int i = 0; i < n; ++i) {
-            if (!buf[i].id) continue;
-            BodyEntry e;
-            e.id = buf[i].id;
-            e.value = buf[i].value;
-            e.start = buf[i].value;
-            for (const BodyEntry& old : g_body) {
-                if (old.id == e.id) {
-                    e.start = old.start;
-                    break;
-                }
-            }
-            next.push_back(e);
-        }
-        char dbg[64];
-        std::snprintf(dbg, sizeof(dbg), "body: %d controls", static_cast<int>(next.size()));
-        appendLog(dbg);
-    }
-    g_body = next;
-    for (const BodyEntry& e : g_body) {
+    for (int i = 0; i < kBodySliderCount; ++i) {
         char lbl[64];
-        std::snprintf(lbl, sizeof(lbl), "Body %.8X = %.2f", e.id, e.value);
+        std::snprintf(lbl, sizeof(lbl), "%s: %+.2f", kBodySliders[i].label, g_bodyVal[i]);
         g_bodyLabels.push_back(lbl);
     }
+    g_bodyPtrs.clear();
     for (const std::string& s : g_bodyLabels) g_bodyPtrs.push_back(s.c_str());
-    if (g_bodyIndex >= static_cast<int>(g_body.size())) g_bodyIndex = g_body.empty() ? 0 : static_cast<int>(g_body.size()) - 1;
+    if (g_bodyIndex < 0 || g_bodyIndex >= kBodySliderCount) g_bodyIndex = 0;
+}
+
+// Positive values go to the game's more control, negative values to the less control.
+// A slider with no less control takes the value itself (negative lowers it).
+bool bodyApplySlider(Entity ped, int i, float v) {
+    if (!game::exists(ped) || i < 0 || i >= kBodySliderCount) return false;
+    if (v < -0.5f) v = -0.5f;
+    if (v > 1.5f) v = 1.5f;
+    const BodySliderDef& d = kBodySliders[i];
+    bool ok = true;
+    if (d.less) {
+        if (d.more) ok = pedBodySet(ped, d.more, v > 0.0f ? v : 0.0f) != 0 && ok;
+        ok = pedBodySet(ped, d.less, v < 0.0f ? -v : 0.0f) != 0 && ok;
+    } else if (d.more) {
+        ok = pedBodySet(ped, d.more, v) != 0 && ok;
+    }
+    return ok;
 }
 
 void actChangeModelSelected() {
@@ -1888,9 +1989,11 @@ void actRemoveWornPiece() {
     if (!game::exists(ped)) return;
     ensureBackupOutfit(ped);
     const uint32_t item = g_worn[g_wornIndex].item;
-    const bool ok = pedWornRemove(ped, item) != 0;
-    char dbg[96];
-    std::snprintf(dbg, sizeof(dbg), "worn: remove %08X ok=%d", item, ok ? 1 : 0);
+    const uint32_t cat = g_worn[g_wornIndex].category;
+    bool ok = pedWornRemove(ped, item) != 0;
+    if (!ok && cat) ok = pedWornRemoveCategories(ped, &cat, 1) != 0;
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "worn: remove %08X cat %08X ok=%d", item, cat, ok ? 1 : 0);
     appendLog(dbg);
     rebuildWornList();
     setStatus(ok ? "Selected piece taken off." : "The game could not take off that piece.");
@@ -2126,53 +2229,58 @@ void actRemoveHair() {
 }
 
 void actRefreshBody() {
-    rebuildBodyList();
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Body controls: %d.", static_cast<int>(g_body.size()));
-    setStatus(buf);
+    updateBodyLabels();
+    setStatus("Body sliders ready: 36 parts.");
+    appendLog("body: sliders ready");
 }
 
 void bodyAdjust(float delta, bool reset) {
-    if (g_body.empty()) rebuildBodyList();
-    if (g_body.empty()) {
-        setStatus("No body controls found.");
+    if (g_bodyIndex < 0 || g_bodyIndex >= kBodySliderCount) g_bodyIndex = 0;
+    const int i = g_bodyIndex;
+    float v = reset ? 0.0f : g_bodyVal[i] + delta;
+    if (v < -0.5f) v = -0.5f;
+    if (v > 1.5f) v = 1.5f;
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
         return;
     }
-    if (g_bodyIndex < 0 || g_bodyIndex >= static_cast<int>(g_body.size())) g_bodyIndex = 0;
-    const uint32_t id = g_body[g_bodyIndex].id;
-    float v = reset ? 0.0f : g_body[g_bodyIndex].value + delta;
-    if (v < -10.0f) v = -10.0f;
-    if (v > 10.0f) v = 10.0f;
-    const Entity ped = game::playerPed();
-    if (!game::exists(ped)) return;
-    const bool ok = pedBodySet(ped, id, v) != 0;
-    rebuildBodyList();
-    char dbg[96];
-    std::snprintf(dbg, sizeof(dbg), "body: set %.8X = %.2f ok=%d", id, v, ok ? 1 : 0);
+    g_bodyVal[i] = v;
+    g_bodySet[i] = 1;
+    const bool ok = bodyApplySlider(ped, i, v);
+    updateBodyLabels();
+    saveSettings();
+    const BodySliderDef& d = kBodySliders[i];
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "body: %s more=%08X less=%08X = %.2f ok=%d", d.label, d.more, d.less, v, ok ? 1 : 0);
     appendLog(dbg);
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "Body %.8X = %.2f%s", id, v, ok ? "" : " (not set)");
+    std::snprintf(buf, sizeof(buf), "%s: %+.2f%s", d.label, v, ok ? "" : " (not set)");
     setStatus(buf);
 }
 
-void actBodyPlus() { bodyAdjust(0.25f, false); }
-void actBodyMinus() { bodyAdjust(-0.25f, false); }
+void actBodyPlus() { bodyAdjust(0.10f, false); }
+void actBodyMinus() { bodyAdjust(-0.10f, false); }
+void actBodyPlusBig() { bodyAdjust(0.25f, false); }
+void actBodyMinusBig() { bodyAdjust(-0.25f, false); }
 void actBodyReset() { bodyAdjust(0.0f, true); }
 
 void actBodyRestoreAll() {
-    if (g_body.empty()) {
-        setStatus("Refresh body controls first.");
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
         return;
     }
-    const Entity ped = game::playerPed();
-    if (!game::exists(ped)) return;
-    int changed = 0;
-    for (const BodyEntry& e : g_body) {
-        if (e.value != e.start && pedBodySet(ped, e.id, e.start)) ++changed;
+    int okCount = 0;
+    for (int i = 0; i < kBodySliderCount; ++i) {
+        g_bodyVal[i] = 0.0f;
+        g_bodySet[i] = 1;
+        if (bodyApplySlider(ped, i, 0.0f)) ++okCount;
     }
-    rebuildBodyList();
+    updateBodyLabels();
+    saveSettings();
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "Body controls restored (%d changed).", changed);
+    std::snprintf(buf, sizeof(buf), "All body sliders reset (36 parts, %d set).", okCount);
     appendLog(buf);
     setStatus(buf);
 }
@@ -3002,46 +3110,54 @@ void actResetToggles() {
 constexpr uint32_t kWsRimsSlot = 0x5FBD8E4Du;
 constexpr uint32_t kWsWheelsSlot = 0x975AC445u;
 constexpr uint32_t kWsPaintTypeSlot = 0x1B060A0Cu;
+constexpr uint32_t kWsPerfUnitSlot = 0x46E7A30Fu;
+constexpr uint32_t kWsBodyDamageSlot = 0x11AF89BAu;
 
 struct WsEntry {
     uint32_t hash;
     uint32_t slot;
 };
 
-struct WsPage {
-    int slotIndex = 0;
-    int partIndex = 0;
-    bool built = false;
-    uint64_t modelKey = 0;
-    std::vector<uint32_t> slotHashes;
-    std::vector<std::string> slotLabels;
-    std::vector<const char*> slotPtrs;
-    std::vector<uint32_t> allParts;
-    std::vector<uint32_t> parts;
-    std::vector<std::string> partLabels;
-    std::vector<const char*> partPtrs;
-    uint32_t selectedSlot = 0;
-    std::string query;
+enum { WSA_PAINT = 0, WSA_PERF, WSA_BODY, WSA_WHEELS, WSA_INTERIOR, WSA_LIGHTS, WSA_EXTRA, WSA_COUNT };
+static const char* const kWsAreaNames[WSA_COUNT] = {"Paint", "Performance", "Body & Wraps", "Wheels & Tires",
+                                                    "Interior", "Lights & Plates", "Extra & Search"};
+constexpr int kWsPaintSlotCount = 5;
+static const uint32_t kWsPaintSlots[kWsPaintSlotCount] = {0xFDB508CBu, 0x96853611u, 0x5A3D8325u, 0xE2A9482Fu,
+                                                          0xCA4430C4u};
+static const char* const kWsPaintSlotNames[kWsPaintSlotCount] = {"Primary Paint Colour", "Secondary Paint Colour",
+                                                                 "Third Paint Colour", "Fourth Paint Colour",
+                                                                 "Fifth Paint Colour"};
+
+enum { WSK_SLOT = 0, WSK_PAINT_SLOT, WSK_PAINT_FINISH };
+struct WsType {
+    uint32_t hash = 0;
+    int kind = WSK_SLOT;
+    int paintSlot = 0;
+    std::string name;
 };
 
-enum { WS_BODY = 0, WS_WHEELS, WS_INTERIOR, WS_PERF, WS_EXTRA, WS_PAGE_COUNT };
-WsPage g_wsPages[WS_PAGE_COUNT];
 uint64_t g_wsModelKey = 0;
 bool g_wsHasModel = false;
 bool g_wsExtrasBuilt = false;
 std::vector<WsEntry> g_wsModelClass;
 std::vector<WsEntry> g_wsExtraClass;
-int g_wsPaintTypeIndex = 0;
-bool g_wsPaintTypeBuilt = false;
-uint64_t g_wsPaintTypeModelKey = 0;
-std::vector<uint32_t> g_wsPaintTypeParts;
-std::vector<std::string> g_wsPaintTypeLabels;
-std::vector<const char*> g_wsPaintTypePtrs;
+std::vector<WsType> g_wsTypes;
+std::vector<std::string> g_wsTypeLabels;
+std::vector<const char*> g_wsTypePtrs;
+int g_wsTypeIndex = 0;
+std::vector<uint32_t> g_wsParts;
+std::vector<uint32_t> g_wsPartSrc;  // colour index or finish index for the paint types
+std::vector<std::string> g_wsPartLabels;
+std::vector<const char*> g_wsPartPtrs;
+int g_wsPartIndex = 0;
+std::string g_wsQuery;
+bool g_wsTypesBuilt = false;
+uint64_t g_wsTypesModelKey = 0;
+int g_wsTypesArea = -1;
 std::vector<uint32_t> g_wsAnyParts;
 std::vector<std::string> g_wsAnyLabels;
 std::vector<const char*> g_wsAnyPtrs;
 int g_wsAnyIndex = 0;
-int g_wsSearchPage = 0;
 
 void wsRebuildPtrs(std::vector<std::string>& labels, std::vector<const char*>& ptrs) {
     ptrs.clear();
@@ -3093,33 +3209,31 @@ std::string wsSlotLabel(uint32_t hash) {
 }
 
 bool wsPaintColourSlot(uint32_t h) {
+    for (uint32_t s : kWsPaintSlots)
+        if (s == h) return true;
+    return false;
+}
+
+// Premix and factory paint slots are not offered as part lists.
+bool wsPaintSlotSkipped(uint32_t h) {
     switch (h) {
-        case 0xFDB508CBu: case 0x96853611u: case 0x5A3D8325u: case 0xE2A9482Fu: case 0xCA4430C4u:
         case 0x6111A819u: case 0x0EE0D415u: case 0xAF7C31ECu: case 0x6B7CD98Du: case 0xFCC27E2Bu:
-        case 0x45080836u: case 0x1B060A0Cu:
+        case 0x45080836u:
             return true;
         default:
             return false;
     }
 }
 
-bool wsSlotInPage(int id, const WsSlotDef& s) {
-    const bool body = std::strcmp(s.group, "Body") == 0;
-    const bool lights = std::strcmp(s.group, "Lights") == 0;
-    const bool plates = std::strcmp(s.group, "Plates") == 0;
-    const bool wraps = std::strcmp(s.group, "Paint & Wraps") == 0;
-    const bool wheels = std::strcmp(s.group, "Wheels & Tires") == 0;
-    const bool interior = std::strcmp(s.group, "Windows & Interior") == 0;
-    const bool perf = std::strcmp(s.group, "Performance") == 0;
-    const bool extra = std::strcmp(s.group, "Police & Emergency") == 0 || std::strcmp(s.group, "Advanced") == 0;
-    if (id == WS_BODY) {
-        if (wraps) return !wsPaintColourSlot(s.hash);
-        return (body && s.hash != 0x11AF89BAu) || lights || plates;
-    }
-    if (id == WS_WHEELS) return wheels && s.hash != kWsWheelsSlot;
-    if (id == WS_INTERIOR) return interior;
-    if (id == WS_PERF) return perf && s.hash != 0x46E7A30Fu;
-    return extra;
+int wsSlotArea(const WsSlotDef& s) {
+    if (std::strcmp(s.group, "Paint & Wraps") == 0) return WSA_PAINT;
+    if (std::strcmp(s.group, "Performance") == 0) return WSA_PERF;
+    if (std::strcmp(s.group, "Body") == 0) return WSA_BODY;
+    if (std::strcmp(s.group, "Wheels & Tires") == 0) return WSA_WHEELS;
+    if (std::strcmp(s.group, "Windows & Interior") == 0) return WSA_INTERIOR;
+    if (std::strcmp(s.group, "Lights") == 0 || std::strcmp(s.group, "Plates") == 0) return WSA_LIGHTS;
+    if (std::strcmp(s.group, "Police & Emergency") == 0 || std::strcmp(s.group, "Advanced") == 0) return WSA_EXTRA;
+    return -1;
 }
 
 void wsAppendUnique(std::vector<uint32_t>& out, uint32_t h) {
@@ -3131,41 +3245,35 @@ void wsAppendUnique(std::vector<uint32_t>& out, uint32_t h) {
 
 void wsCollectSlotParts(uint32_t slot, std::vector<uint32_t>& out) {
     out.clear();
-    bool anyModel = false;
     for (const WsEntry& e : g_wsModelClass) {
-        if (e.slot == slot) {
-            out.push_back(e.hash);
-            anyModel = true;
-        }
+        if (e.slot == slot) out.push_back(e.hash);
     }
     if (slot == kWsRimsSlot) {
         for (int i = 0; i < kWsRimStyleCount; ++i) wsAppendUnique(out, kWsRimStyles[i]);
         return;
     }
-    if (slot == kWsPaintTypeSlot && anyModel) return;
+    if (slot == kWsPaintTypeSlot) return;
     for (const WsEntry& e : g_wsExtraClass) {
         if (e.slot == slot) wsAppendUnique(out, e.hash);
     }
 }
 
-void wsInvalidatePages() {
-    for (WsPage& p : g_wsPages) {
-        p.slotIndex = 0;
-        p.partIndex = 0;
-        p.built = false;
-        p.modelKey = 0;
-        p.slotHashes.clear();
-        p.slotLabels.clear();
-        p.slotPtrs.clear();
-        p.allParts.clear();
-        p.parts.clear();
-        p.partLabels.clear();
-        p.partPtrs.clear();
-        p.selectedSlot = 0;
-        p.query.clear();
-    }
-    g_wsPaintTypeBuilt = false;
-    g_wsPaintTypeModelKey = 0;
+void wsRebuildParts();
+
+void wsInvalidateWorkshop() {
+    g_wsTypesBuilt = false;
+    g_wsTypesModelKey = 0;
+    g_wsTypesArea = -1;
+    g_wsTypes.clear();
+    g_wsTypeLabels.clear();
+    g_wsTypePtrs.clear();
+    g_wsParts.clear();
+    g_wsPartSrc.clear();
+    g_wsPartLabels.clear();
+    g_wsPartPtrs.clear();
+    g_wsTypeIndex = 0;
+    g_wsPartIndex = 0;
+    g_wsQuery.clear();
 }
 
 void wsEnsureExtras() {
@@ -3190,7 +3298,7 @@ void wsEnsureModel() {
             g_wsHasModel = false;
             g_wsModelKey = 0;
             g_wsModelClass.clear();
-            wsInvalidatePages();
+            wsInvalidateWorkshop();
         }
         return;
     }
@@ -3214,7 +3322,7 @@ void wsEnsureModel() {
         }
         break;
     }
-    wsInvalidatePages();
+    wsInvalidateWorkshop();
     char buf[160];
     if (found) {
         std::snprintf(buf, sizeof(buf), "workshop: model %s, %u listed parts, %d classified", found, refs,
@@ -3226,259 +3334,302 @@ void wsEnsureModel() {
     appendLog(buf);
 }
 
-void wsFilterParts(int id) {
-    WsPage& p = g_wsPages[id];
-    p.parts.clear();
-    p.partLabels.clear();
-    p.partPtrs.clear();
-    for (uint32_t h : p.allParts) {
-        std::string name = wsPartName(h);
-        if (!p.query.empty() && foldText(name).find(p.query) == std::string::npos) continue;
-        p.parts.push_back(h);
-        p.partLabels.push_back(std::move(name));
+void wsRebuildParts() {
+    g_wsParts.clear();
+    g_wsPartSrc.clear();
+    g_wsPartLabels.clear();
+    g_wsPartPtrs.clear();
+    if (g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
+        g_wsPartLabels.push_back("(no type selected)");
+        wsRebuildPtrs(g_wsPartLabels, g_wsPartPtrs);
+        g_wsPartIndex = 0;
+        return;
     }
-    if (p.partLabels.empty()) {
-        p.partLabels.push_back(p.allParts.empty() ? "(no parts for this slot)" : "(no matches - clear search)");
-    }
-    wsRebuildPtrs(p.partLabels, p.partPtrs);
-    if (p.partIndex < 0 || p.partIndex >= static_cast<int>(p.parts.size())) p.partIndex = 0;
-}
-
-void wsRebuildParts(int id, bool resetQuery) {
-    WsPage& p = g_wsPages[id];
-    if (resetQuery) {
-        p.query.clear();
-        p.partIndex = 0;
-    }
-    p.allParts.clear();
-    if (!p.slotHashes.empty()) {
-        if (p.slotIndex < 0 || p.slotIndex >= static_cast<int>(p.slotHashes.size())) p.slotIndex = 0;
-        p.selectedSlot = p.slotHashes[p.slotIndex];
-        wsCollectSlotParts(p.selectedSlot, p.allParts);
+    const WsType t = g_wsTypes[g_wsTypeIndex];
+    auto keep = [&](const std::string& name) {
+        return g_wsQuery.empty() || foldText(name).find(g_wsQuery) != std::string::npos;
+    };
+    if (t.kind == WSK_PAINT_SLOT) {
+        for (int i = 0; i < kSgColourCount; ++i) {
+            std::string nm = kSgColourNames[i];
+            if (!keep(nm)) continue;
+            g_wsPartSrc.push_back(static_cast<uint32_t>(i));
+            g_wsPartLabels.push_back(std::move(nm));
+        }
+        if (g_wsPartLabels.empty()) g_wsPartLabels.push_back("(no matching colours)");
+    } else if (t.kind == WSK_PAINT_FINISH) {
+        for (int i = 0; i < kSgFinishCount; ++i) {
+            std::string nm = kSgFinishes[i].name;
+            if (!keep(nm)) continue;
+            g_wsPartSrc.push_back(static_cast<uint32_t>(i));
+            g_wsPartLabels.push_back(std::move(nm));
+        }
+        if (g_wsPartLabels.empty()) g_wsPartLabels.push_back("(no matching paint types)");
     } else {
-        p.selectedSlot = 0;
+        std::vector<uint32_t> all;
+        wsCollectSlotParts(t.hash, all);
+        for (uint32_t h : all) {
+            std::string nm = wsPartName(h);
+            if (!keep(nm)) continue;
+            g_wsParts.push_back(h);
+            g_wsPartLabels.push_back(std::move(nm));
+        }
+        if (g_wsPartLabels.empty())
+            g_wsPartLabels.push_back(all.empty() ? "(no parts for this type)" : "(no matches - show all type parts)");
     }
-    wsFilterParts(id);
+    wsRebuildPtrs(g_wsPartLabels, g_wsPartPtrs);
+    const int count = t.kind == WSK_SLOT ? static_cast<int>(g_wsParts.size()) : static_cast<int>(g_wsPartSrc.size());
+    if (g_wsPartIndex < 0 || g_wsPartIndex >= count) g_wsPartIndex = 0;
 }
 
-void wsRebuildSlots(int id) {
-    WsPage& p = g_wsPages[id];
-    p.slotHashes.clear();
-    p.slotLabels.clear();
-    p.slotPtrs.clear();
-    std::vector<uint32_t> tmp;
+void wsRebuildTypes(bool resetSelection) {
+    WsType keep;
+    const bool hadKeep = !resetSelection && g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size());
+    if (hadKeep) keep = g_wsTypes[g_wsTypeIndex];
+    g_wsTypes.clear();
+    g_wsTypeLabels.clear();
+    g_wsTypePtrs.clear();
+    if (resetSelection) {
+        g_wsTypeIndex = 0;
+        g_wsPartIndex = 0;
+    }
+    if (!g_wsHasModel) {
+        g_wsTypeLabels.push_back("(get in a vehicle)");
+        wsRebuildPtrs(g_wsTypeLabels, g_wsTypePtrs);
+        g_wsTypesBuilt = true;
+        g_wsTypesModelKey = g_wsModelKey;
+        g_wsTypesArea = g_wsArea;
+        wsRebuildParts();
+        return;
+    }
+    auto pushType = [&](const WsType& t, const char* label) {
+        g_wsTypes.push_back(t);
+        g_wsTypeLabels.push_back(label);
+    };
+    if (g_wsArea == WSA_PAINT) {
+        for (int i = 0; i < kWsPaintSlotCount; ++i) {
+            WsType t;
+            t.kind = WSK_PAINT_SLOT;
+            t.paintSlot = i + 1;
+            t.name = kWsPaintSlotNames[i];
+            char lab[96];
+            std::snprintf(lab, sizeof(lab), "%s (%d)", t.name.c_str(), kSgColourCount);
+            pushType(t, lab);
+        }
+        WsType ft;
+        ft.kind = WSK_PAINT_FINISH;
+        ft.name = "Paint Type (Finish)";
+        char fl[96];
+        std::snprintf(fl, sizeof(fl), "%s (%d)", ft.name.c_str(), kSgFinishCount);
+        pushType(ft, fl);
+    }
     for (int i = 0; i < kWsSlotCount; ++i) {
         const WsSlotDef& s = kWsSlots[i];
-        if (!wsSlotInPage(id, s)) continue;
+        if (wsSlotArea(s) != g_wsArea) continue;
+        if (wsPaintColourSlot(s.hash) || wsPaintSlotSkipped(s.hash) || s.hash == kWsPaintTypeSlot) continue;
+        if (g_wsArea == WSA_PERF && s.hash == kWsPerfUnitSlot) continue;
+        if (g_wsArea == WSA_BODY && s.hash == kWsBodyDamageSlot) continue;
+        if (g_wsArea == WSA_WHEELS && s.hash == kWsWheelsSlot) continue;
+        std::vector<uint32_t> tmp;
         wsCollectSlotParts(s.hash, tmp);
         if (tmp.empty()) continue;
-        char buf[128];
+        WsType t;
+        t.kind = WSK_SLOT;
+        t.hash = s.hash;
+        t.name = s.name;
+        char buf[160];
         std::snprintf(buf, sizeof(buf), "%s (%d)", s.name, static_cast<int>(tmp.size()));
-        p.slotHashes.push_back(s.hash);
-        p.slotLabels.push_back(buf);
+        pushType(t, buf);
     }
-    if (p.slotLabels.empty()) p.slotLabels.push_back(g_wsHasModel ? "(no slots for this car)" : "(get in a vehicle)");
-    wsRebuildPtrs(p.slotLabels, p.slotPtrs);
-    if (p.slotIndex < 0 || p.slotIndex >= static_cast<int>(p.slotHashes.size())) p.slotIndex = 0;
-    p.built = true;
-    p.modelKey = g_wsModelKey;
-    wsRebuildParts(id, true);
+    if (g_wsTypes.empty()) {
+        g_wsTypeLabels.push_back("(no types for this car)");
+        g_wsTypeIndex = 0;
+        wsRebuildPtrs(g_wsTypeLabels, g_wsTypePtrs);
+    } else {
+        int sel = 0;
+        if (hadKeep) {
+            for (int i = 0; i < static_cast<int>(g_wsTypes.size()); ++i) {
+                const WsType& t = g_wsTypes[i];
+                if (t.kind != keep.kind) continue;
+                if (t.kind == WSK_PAINT_SLOT && t.paintSlot != keep.paintSlot) continue;
+                if (t.kind == WSK_SLOT && t.hash != keep.hash) continue;
+                sel = i;
+                break;
+            }
+        }
+        g_wsTypeIndex = sel;
+        wsRebuildPtrs(g_wsTypeLabels, g_wsTypePtrs);
+    }
+    g_wsTypesBuilt = true;
+    g_wsTypesModelKey = g_wsModelKey;
+    g_wsTypesArea = g_wsArea;
+    wsRebuildParts();
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "workshop: area %s -> %d types", kWsAreaNames[g_wsArea],
+                  static_cast<int>(g_wsTypes.size()));
+    appendLog(dbg);
 }
 
-void wsEnsurePage(int id) {
+void wsEnsureWorkshop() {
     wsEnsureModel();
-    WsPage& p = g_wsPages[id];
-    if (!p.built || p.modelKey != g_wsModelKey) {
-        wsRebuildSlots(id);
-        return;
-    }
-    if (!p.slotHashes.empty()) {
-        if (p.slotIndex < 0 || p.slotIndex >= static_cast<int>(p.slotHashes.size())) p.slotIndex = 0;
-        if (p.slotHashes[p.slotIndex] != p.selectedSlot) wsRebuildParts(id, true);
-    }
+    if (!g_wsTypesBuilt || g_wsTypesModelKey != g_wsModelKey || g_wsTypesArea != g_wsArea) wsRebuildTypes(false);
 }
 
-const char* const* wsSlotOptions(int id, int* count) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    if (count) *count = static_cast<int>(p.slotPtrs.size());
-    return p.slotPtrs.data();
+int wsPartCountNow() {
+    if (g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) return 0;
+    return g_wsTypes[g_wsTypeIndex].kind == WSK_SLOT ? static_cast<int>(g_wsParts.size())
+                                                     : static_cast<int>(g_wsPartSrc.size());
 }
 
-const char* const* wsPartOptions(int id, int* count) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    if (count) *count = static_cast<int>(p.partPtrs.size());
-    return p.partPtrs.data();
+const char* const* wsAreaOptions(int* count) {
+    if (count) *count = WSA_COUNT;
+    return kWsAreaNames;
 }
 
-const char* const* wsBodySlotOptions(int* c) { return wsSlotOptions(WS_BODY, c); }
-const char* const* wsBodyPartOptions(int* c) { return wsPartOptions(WS_BODY, c); }
-const char* const* wsWheelsSlotOptions(int* c) { return wsSlotOptions(WS_WHEELS, c); }
-const char* const* wsWheelsPartOptions(int* c) { return wsPartOptions(WS_WHEELS, c); }
-const char* const* wsInteriorSlotOptions(int* c) { return wsSlotOptions(WS_INTERIOR, c); }
-const char* const* wsInteriorPartOptions(int* c) { return wsPartOptions(WS_INTERIOR, c); }
-const char* const* wsPerfSlotOptions(int* c) { return wsSlotOptions(WS_PERF, c); }
-const char* const* wsPerfPartOptions(int* c) { return wsPartOptions(WS_PERF, c); }
-const char* const* wsExtraSlotOptions(int* c) { return wsSlotOptions(WS_EXTRA, c); }
-const char* const* wsExtraPartOptions(int* c) { return wsPartOptions(WS_EXTRA, c); }
+const char* const* wsTypeOptions(int* count) {
+    wsEnsureWorkshop();
+    if (count) *count = static_cast<int>(g_wsTypePtrs.size());
+    return g_wsTypePtrs.data();
+}
 
-void wsEnsurePaintTypes() {
+const char* const* wsPartOptions(int* count) {
+    wsEnsureWorkshop();
+    if (count) *count = static_cast<int>(g_wsPartPtrs.size());
+    return g_wsPartPtrs.data();
+}
+
+void wsAreaChanged() {
+    if (g_wsArea < 0 || g_wsArea >= WSA_COUNT) g_wsArea = 0;
     wsEnsureModel();
-    if (g_wsPaintTypeBuilt && g_wsPaintTypeModelKey == g_wsModelKey) return;
-    g_wsPaintTypeBuilt = true;
-    g_wsPaintTypeModelKey = g_wsModelKey;
-    g_wsPaintTypeParts.clear();
-    if (g_wsHasModel) wsCollectSlotParts(kWsPaintTypeSlot, g_wsPaintTypeParts);
-    g_wsPaintTypeLabels.clear();
-    for (uint32_t h : g_wsPaintTypeParts) g_wsPaintTypeLabels.push_back(wsPartName(h));
-    if (g_wsPaintTypeLabels.empty()) {
-        g_wsPaintTypeLabels.push_back(g_wsHasModel ? "(no paint types for this car)" : "(get in a vehicle)");
-    }
-    wsRebuildPtrs(g_wsPaintTypeLabels, g_wsPaintTypePtrs);
-    if (g_wsPaintTypeIndex < 0 || g_wsPaintTypeIndex >= static_cast<int>(g_wsPaintTypeParts.size())) g_wsPaintTypeIndex = 0;
-}
-
-const char* const* wsPaintTypeOptions(int* count) {
-    wsEnsurePaintTypes();
-    if (count) *count = static_cast<int>(g_wsPaintTypePtrs.size());
-    return g_wsPaintTypePtrs.data();
-}
-
-const char* const kSgPaintSlotNames[] = {"Primary", "Secondary", "Third", "Fourth", "Fifth"};
-
-const char* const* wsSgColourOptions(int* count) {
-    if (count) *count = kSgColourCount;
-    return kSgColourNames;
-}
-
-void wsApplySgColour() {
-    if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
-    if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
-    const uint32_t rgb = kSgColourRgb[g_sgColourIndex];
-    const char* nm = kSgColourNames[g_sgColourIndex];
-    const int slot = g_sgPaintSlotIndex + 1;
-    const bool ok = game::paintVehicle(slot, rgb);
+    wsRebuildTypes(true);
     char buf[160];
-    if (ok) std::snprintf(buf, sizeof(buf), "%s paint: %s (#%06X).", kSgPaintSlotNames[g_sgPaintSlotIndex], nm, rgb);
-    else std::snprintf(buf, sizeof(buf), "%s paint: no vehicle.", kSgPaintSlotNames[g_sgPaintSlotIndex]);
+    std::snprintf(buf, sizeof(buf), "Mod area: %s (%d types).", kWsAreaNames[g_wsArea],
+                  static_cast<int>(g_wsTypes.size()));
     setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: sg paint slot %d %s rgb=%06X ok=%d", slot, nm, rgb, ok ? 1 : 0);
-    appendLog(buf);
 }
 
-const char* const* wsAnyPartOptions(int* count) {
-    if (g_wsAnyLabels.empty()) {
-        g_wsAnyLabels.push_back("(search a part name first)");
-        wsRebuildPtrs(g_wsAnyLabels, g_wsAnyPtrs);
-    }
-    if (count) *count = static_cast<int>(g_wsAnyPtrs.size());
-    return g_wsAnyPtrs.data();
-}
-
-int wsSlotChoicePage(const int* choice) {
-    for (int i = 0; i < WS_PAGE_COUNT; ++i) {
-        if (choice == &g_wsPages[i].slotIndex) return i;
-    }
-    return -1;
-}
-
-int wsPartChoicePage(const int* choice) {
-    for (int i = 0; i < WS_PAGE_COUNT; ++i) {
-        if (choice == &g_wsPages[i].partIndex) return i;
-    }
-    return -1;
-}
-
-void wsSlotChanged(int id) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    wsRebuildParts(id, true);
-    if (p.slotHashes.empty() || !p.selectedSlot) {
-        setStatus("No slot selected.");
+void wsTypeChanged() {
+    wsEnsureWorkshop();
+    g_wsQuery.clear();
+    g_wsPartIndex = 0;
+    if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
+        wsRebuildParts();
+        setStatus(g_wsHasModel ? "No type selected." : "Get in a vehicle first.");
         return;
     }
-    Entity veh = game::playerVehicle();
-    const uint32_t cur = game::exists(veh) ? game::vehiclePartInSlot(veh, p.selectedSlot) : 0;
-    const std::string now = cur ? wsPartName(cur) : std::string("empty");
-    const std::string slot = wsSlotLabel(p.selectedSlot);
-    char buf[220];
-    std::snprintf(buf, sizeof(buf), "%s: %d part(s), now %s.", slot.c_str(), static_cast<int>(p.allParts.size()), now.c_str());
+    wsRebuildParts();
+    char buf[180];
+    std::snprintf(buf, sizeof(buf), "Type: %s (%d options).", g_wsTypes[g_wsTypeIndex].name.c_str(), wsPartCountNow());
     setStatus(buf);
 }
 
-void wsPartChanged(int id) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    if (p.parts.empty() || p.partIndex < 0 || p.partIndex >= static_cast<int>(p.parts.size())) {
-        setStatus("No part selected.");
+void wsPartChanged() {
+    wsEnsureWorkshop();
+    if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
+        setStatus("No type selected.");
         return;
     }
-    const std::string nm = wsPartName(p.parts[p.partIndex]);
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "Selected part: %s.", nm.c_str());
-    setStatus(buf);
-}
-
-void wsPaintTypeChanged() {
-    wsEnsurePaintTypes();
-    if (g_wsPaintTypeParts.empty() || g_wsPaintTypeIndex < 0 ||
-        g_wsPaintTypeIndex >= static_cast<int>(g_wsPaintTypeParts.size())) {
-        setStatus("No paint type selected.");
+    const WsType& t = g_wsTypes[g_wsTypeIndex];
+    if (g_wsPartIndex < 0 || g_wsPartIndex >= wsPartCountNow()) {
+        setStatus("No option selected.");
         return;
     }
-    const std::string nm = wsPartName(g_wsPaintTypeParts[g_wsPaintTypeIndex]);
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "Selected paint type: %s.", nm.c_str());
+    char buf[180];
+    if (t.kind == WSK_PAINT_SLOT) {
+        const int ci = static_cast<int>(g_wsPartSrc[g_wsPartIndex]);
+        std::snprintf(buf, sizeof(buf), "%s: %s (#%06X).", t.name.c_str(), kSgColourNames[ci], kSgColourRgb[ci]);
+    } else if (t.kind == WSK_PAINT_FINISH) {
+        const int fi = static_cast<int>(g_wsPartSrc[g_wsPartIndex]);
+        std::snprintf(buf, sizeof(buf), "Paint type: %s.", kSgFinishes[fi].name);
+    } else {
+        const std::string nm = wsPartName(g_wsParts[g_wsPartIndex]);
+        std::snprintf(buf, sizeof(buf), "Selected part: %s.", nm.c_str());
+    }
     setStatus(buf);
 }
 
-void wsApplyPagePart(int id) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
+void wsApplySelected() {
+    wsEnsureWorkshop();
     Entity veh = game::playerVehicle();
     if (!game::exists(veh)) {
         setStatus("Get in a vehicle first.");
         return;
     }
-    if (p.slotHashes.empty() || !p.selectedSlot) {
-        setStatus("No slot selected.");
+    if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
+        setStatus("Pick a mod area and type first.");
         return;
     }
-    if (p.parts.empty() || p.partIndex < 0 || p.partIndex >= static_cast<int>(p.parts.size())) {
-        setStatus(p.allParts.empty() ? "No parts for this slot." : "No part selected. Clear the search first.");
+    const WsType t = g_wsTypes[g_wsTypeIndex];
+    if (g_wsPartIndex < 0 || g_wsPartIndex >= wsPartCountNow()) {
+        setStatus(t.kind == WSK_SLOT ? "No part selected." : "No option selected.");
         return;
     }
-    const uint32_t part = p.parts[p.partIndex];
-    const bool ok = game::addPartToVehicle(veh, part);
-    const std::string nm = wsPartName(part);
-    const std::string slot = wsSlotLabel(p.selectedSlot);
     char buf[240];
-    std::snprintf(buf, sizeof(buf), "%s: %s %s.", slot.c_str(), nm.c_str(), ok ? "applied" : "not applied");
-    setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: slot %08X %s: %s (%08X) ok=%d", p.selectedSlot, slot.c_str(), nm.c_str(), part,
-                  ok ? 1 : 0);
-    appendLog(buf);
+    if (t.kind == WSK_PAINT_SLOT) {
+        const int ci = static_cast<int>(g_wsPartSrc[g_wsPartIndex]);
+        const uint32_t rgb = kSgColourRgb[ci];
+        const bool ok = game::paintVehicle(t.paintSlot, rgb);
+        if (ok) std::snprintf(buf, sizeof(buf), "%s: %s (#%06X).", t.name.c_str(), kSgColourNames[ci], rgb);
+        else std::snprintf(buf, sizeof(buf), "%s: no vehicle.", t.name.c_str());
+        setStatus(buf);
+        std::snprintf(buf, sizeof(buf), "workshop: paint slot %d %s rgb=%06X ok=%d", t.paintSlot, kSgColourNames[ci],
+                      rgb, ok ? 1 : 0);
+        appendLog(buf);
+    } else if (t.kind == WSK_PAINT_FINISH) {
+        const int fi = static_cast<int>(g_wsPartSrc[g_wsPartIndex]);
+        const SgFinishDef& f = kSgFinishes[fi];
+        int okCount = 0;
+        char parts[128] = "";
+        int pos = 0;
+        for (int k = 0; k < 3; ++k) {
+            const bool ok = game::addPartToVehicle(veh, f.parts[k]);
+            if (ok) ++okCount;
+            pos += std::snprintf(parts + pos, sizeof(parts) - pos, "%s%08X:%d", k ? " " : "", f.parts[k], ok ? 1 : 0);
+        }
+        std::snprintf(buf, sizeof(buf), "Paint type: %s (%d/3 layers applied).", f.name, okCount);
+        setStatus(buf);
+        std::snprintf(buf, sizeof(buf), "workshop: paint type %s (%08X) parts %s ok=%d", f.name, f.item, parts,
+                      okCount >= 1 ? 1 : 0);
+        appendLog(buf);
+    } else {
+        const uint32_t part = g_wsParts[g_wsPartIndex];
+        const bool ok = game::addPartToVehicle(veh, part);
+        const std::string nm = wsPartName(part);
+        const std::string slot = wsSlotLabel(t.hash);
+        std::snprintf(buf, sizeof(buf), "%s: %s %s.", slot.c_str(), nm.c_str(), ok ? "applied" : "not applied");
+        setStatus(buf);
+        std::snprintf(buf, sizeof(buf), "workshop: slot %08X %s: %s (%08X) ok=%d", t.hash, slot.c_str(), nm.c_str(),
+                      part, ok ? 1 : 0);
+        appendLog(buf);
+    }
 }
 
-void wsRemovePagePart(int id) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
+void wsRemoveSelected() {
+    wsEnsureWorkshop();
     Entity veh = game::playerVehicle();
     if (!game::exists(veh)) {
         setStatus("Get in a vehicle first.");
         return;
     }
-    if (p.slotHashes.empty() || !p.selectedSlot) {
-        setStatus("No slot selected.");
+    if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
+        setStatus("No type selected.");
         return;
     }
-    if (p.selectedSlot == kWsRimsSlot || p.selectedSlot == kWsWheelsSlot) {
+    const WsType t = g_wsTypes[g_wsTypeIndex];
+    if (t.kind == WSK_PAINT_SLOT) {
+        setStatus("Pick another colour to change the paint.");
+        return;
+    }
+    if (t.kind == WSK_PAINT_FINISH) {
+        setStatus("Pick another paint type to change the finish.");
+        return;
+    }
+    if (t.hash == kWsRimsSlot || t.hash == kWsWheelsSlot) {
         setStatus("Wheels and rims cannot be removed safely.");
         return;
     }
-    const std::string slot = wsSlotLabel(p.selectedSlot);
-    const uint32_t cur = game::vehiclePartInSlot(veh, p.selectedSlot);
+    const std::string slot = wsSlotLabel(t.hash);
+    const uint32_t cur = game::vehiclePartInSlot(veh, t.hash);
     char buf[220];
     if (!cur) {
         std::snprintf(buf, sizeof(buf), "%s: slot is already empty.", slot.c_str());
@@ -3489,128 +3640,47 @@ void wsRemovePagePart(int id) {
     const bool ok = game::removePartFromVehicle(veh, cur);
     std::snprintf(buf, sizeof(buf), "%s: %s %s.", slot.c_str(), nm.c_str(), ok ? "removed" : "not removed");
     setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: remove slot %08X %s: %s (%08X) ok=%d", p.selectedSlot, slot.c_str(),
-                  nm.c_str(), cur, ok ? 1 : 0);
+    std::snprintf(buf, sizeof(buf), "workshop: remove slot %08X %s: %s (%08X) ok=%d", t.hash, slot.c_str(), nm.c_str(),
+                  cur, ok ? 1 : 0);
     appendLog(buf);
 }
 
-void wsActBodyApply() { wsApplyPagePart(WS_BODY); }
-void wsActBodyRemove() { wsRemovePagePart(WS_BODY); }
-void wsActWheelsApply() { wsApplyPagePart(WS_WHEELS); }
-void wsActWheelsRemove() { wsRemovePagePart(WS_WHEELS); }
-void wsActInteriorApply() { wsApplyPagePart(WS_INTERIOR); }
-void wsActInteriorRemove() { wsRemovePagePart(WS_INTERIOR); }
-void wsActPerfApply() { wsApplyPagePart(WS_PERF); }
-void wsActPerfRemove() { wsRemovePagePart(WS_PERF); }
-void wsActExtraApply() { wsApplyPagePart(WS_EXTRA); }
-void wsActExtraRemove() { wsRemovePagePart(WS_EXTRA); }
+void wsApplyTypeSearch(const char* query) {
+    wsEnsureWorkshop();
+    g_wsQuery = foldText(query ? query : "");
+    g_wsPartIndex = 0;
+    wsRebuildParts();
+    const char* tname = (g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size()))
+                            ? g_wsTypes[g_wsTypeIndex].name.c_str()
+                            : "Type";
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "%s: %d matching option(s).", tname, wsPartCountNow());
+    setStatus(buf);
+    std::snprintf(buf, sizeof(buf), "workshop: type search '%s' in %s -> %d", query ? query : "", tname,
+                  wsPartCountNow());
+    appendLog(buf);
+}
 
-void wsBeginSlotSearch(int id) {
-    g_wsSearchPage = id;
-    wsEnsurePage(id);
+void actWsTypeSearch() {
+    wsEnsureWorkshop();
     g_textKind = 7;
     g_textMode = true;
     g_textLen = 0;
     g_textBuf[0] = '\0';
-    setStatus("Type part of a part name, then press Enter.");
+    setStatus("Type part of a name, then press Enter.");
 }
 
-void wsActBodySearch() { wsBeginSlotSearch(WS_BODY); }
-void wsActWheelsSearch() { wsBeginSlotSearch(WS_WHEELS); }
-void wsActInteriorSearch() { wsBeginSlotSearch(WS_INTERIOR); }
-void wsActPerfSearch() { wsBeginSlotSearch(WS_PERF); }
-void wsActExtraSearch() { wsBeginSlotSearch(WS_EXTRA); }
-
-void wsApplySlotSearch(int id, const char* query) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    p.query = foldText(query ? query : "");
-    p.partIndex = 0;
-    wsFilterParts(id);
-    const std::string slot = p.selectedSlot ? wsSlotLabel(p.selectedSlot) : std::string("Slot");
+void wsShowAllTypeParts() {
+    wsEnsureWorkshop();
+    g_wsQuery.clear();
+    g_wsPartIndex = 0;
+    wsRebuildParts();
+    const char* tname = (g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size()))
+                            ? g_wsTypes[g_wsTypeIndex].name.c_str()
+                            : "Type";
     char buf[180];
-    std::snprintf(buf, sizeof(buf), "%s: %d matching part(s).", slot.c_str(), static_cast<int>(p.parts.size()));
+    std::snprintf(buf, sizeof(buf), "%s: all %d option(s).", tname, wsPartCountNow());
     setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: search '%s' in %s -> %d", query ? query : "", slot.c_str(),
-                  static_cast<int>(p.parts.size()));
-    appendLog(buf);
-}
-
-void wsClearSlotSearch(int id) {
-    wsEnsurePage(id);
-    WsPage& p = g_wsPages[id];
-    p.query.clear();
-    p.partIndex = 0;
-    wsFilterParts(id);
-    const std::string slot = p.selectedSlot ? wsSlotLabel(p.selectedSlot) : std::string("Slot");
-    char buf[180];
-    std::snprintf(buf, sizeof(buf), "%s: all %d part(s).", slot.c_str(), static_cast<int>(p.allParts.size()));
-    setStatus(buf);
-}
-
-void wsActBodyClear() { wsClearSlotSearch(WS_BODY); }
-void wsActWheelsClear() { wsClearSlotSearch(WS_WHEELS); }
-void wsActInteriorClear() { wsClearSlotSearch(WS_INTERIOR); }
-void wsActPerfClear() { wsClearSlotSearch(WS_PERF); }
-void wsActExtraClear() { wsClearSlotSearch(WS_EXTRA); }
-
-void wsApplyPaintType() {
-    wsEnsurePaintTypes();
-    Entity veh = game::playerVehicle();
-    if (!game::exists(veh)) {
-        setStatus("Get in a vehicle first.");
-        return;
-    }
-    if (g_wsPaintTypeParts.empty() || g_wsPaintTypeIndex < 0 ||
-        g_wsPaintTypeIndex >= static_cast<int>(g_wsPaintTypeParts.size())) {
-        setStatus("No paint type selected.");
-        return;
-    }
-    const uint32_t part = g_wsPaintTypeParts[g_wsPaintTypeIndex];
-    const bool ok = game::addPartToVehicle(veh, part);
-    const std::string nm = wsPartName(part);
-    char buf[220];
-    std::snprintf(buf, sizeof(buf), "Paint Type: %s %s.", nm.c_str(), ok ? "applied" : "not applied");
-    setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: paint type %s (%08X) ok=%d", nm.c_str(), part, ok ? 1 : 0);
-    appendLog(buf);
-}
-
-void wsRemovePaintType() {
-    Entity veh = game::playerVehicle();
-    if (!game::exists(veh)) {
-        setStatus("Get in a vehicle first.");
-        return;
-    }
-    const uint32_t cur = game::vehiclePartInSlot(veh, kWsPaintTypeSlot);
-    if (!cur) {
-        setStatus("Paint Type: slot is already empty.");
-        return;
-    }
-    const std::string nm = wsPartName(cur);
-    const bool ok = game::removePartFromVehicle(veh, cur);
-    char buf[220];
-    std::snprintf(buf, sizeof(buf), "Paint Type: %s %s.", nm.c_str(), ok ? "removed" : "not removed");
-    setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: remove paint type %s (%08X) ok=%d", nm.c_str(), cur, ok ? 1 : 0);
-    appendLog(buf);
-}
-
-void wsApplyPaintChoice(int slot, int index, const char* label) {
-    if (index <= 0 || index >= kPaintCount) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "%s: Stock (no change).", label);
-        setStatus(buf);
-        return;
-    }
-    const uint32_t rgb = kPaintRgb[index];
-    const bool ok = game::paintVehicle(slot, rgb);
-    char buf[140];
-    if (ok) std::snprintf(buf, sizeof(buf), "%s: %s.", label, kPaintNames[index]);
-    else std::snprintf(buf, sizeof(buf), "%s: no vehicle.", label);
-    setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: paint slot %d %s rgb=%06X ok=%d", slot, kPaintNames[index], rgb, ok ? 1 : 0);
-    appendLog(buf);
 }
 
 void actWsAnySearch() {
@@ -3630,9 +3700,10 @@ void wsApplyAnySearch(const char* query) {
     constexpr int kAnyMax = 80;
     if (!q.empty()) {
         for (int i = 0; i < kWsPartCount && static_cast<int>(g_wsAnyParts.size()) < kAnyMax; ++i) {
-            if (foldText(kWsParts[i].name).find(q) == std::string::npos) continue;
+            std::string nm = wsPartName(kWsParts[i].hash);
+            if (foldText(nm).find(q) == std::string::npos) continue;
             g_wsAnyParts.push_back(kWsParts[i].hash);
-            g_wsAnyLabels.push_back(kWsParts[i].name);
+            g_wsAnyLabels.push_back(std::move(nm));
         }
     }
     if (g_wsAnyLabels.empty()) g_wsAnyLabels.push_back("(no matching parts)");
@@ -3648,8 +3719,18 @@ void wsApplyAnySearch(const char* query) {
                       query ? query : "");
     }
     setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: any search '%s' -> %d", query ? query : "", static_cast<int>(g_wsAnyParts.size()));
+    std::snprintf(buf, sizeof(buf), "workshop: any search '%s' -> %d", query ? query : "",
+                  static_cast<int>(g_wsAnyParts.size()));
     appendLog(buf);
+}
+
+const char* const* wsAnyPartOptions(int* count) {
+    if (g_wsAnyLabels.empty()) {
+        g_wsAnyLabels.push_back("(search a part name first)");
+        wsRebuildPtrs(g_wsAnyLabels, g_wsAnyPtrs);
+    }
+    if (count) *count = static_cast<int>(g_wsAnyPtrs.size());
+    return g_wsAnyPtrs.data();
 }
 
 void wsApplyAnyPart() {
@@ -3674,9 +3755,232 @@ void wsApplyAnyPart() {
     char buf[240];
     std::snprintf(buf, sizeof(buf), "%s: %s %s.", sl.c_str(), nm.c_str(), ok ? "applied" : "not applied");
     setStatus(buf);
-    std::snprintf(buf, sizeof(buf), "workshop: any part slot %08X %s: %s (%08X) ok=%d", slot, sl.c_str(), nm.c_str(), part,
-                  ok ? 1 : 0);
+    std::snprintf(buf, sizeof(buf), "workshop: any part slot %08X %s: %s (%08X) ok=%d", slot, sl.c_str(), nm.c_str(),
+                  part, ok ? 1 : 0);
     appendLog(buf);
+}
+
+// ---- Weapon loadout -------------------------------------------------------
+bool g_wpnBuilt = false;
+
+void wpnApplyFilter() {
+    g_wpnList.clear();
+    g_wpnLabels.clear();
+    g_wpnPtrs.clear();
+    if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
+    const int cat = g_wpnCatIndex - 1;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        if (cat >= 0 && kWeapons[i].cat != cat) continue;
+        g_wpnList.push_back(kWeapons[i]);
+        g_wpnLabels.push_back(kWeapons[i].name);
+    }
+    for (const std::string& s : g_wpnLabels) g_wpnPtrs.push_back(s.c_str());
+    if (g_wpnIndex < 0 || g_wpnIndex >= static_cast<int>(g_wpnList.size())) g_wpnIndex = 0;
+    g_wpnBuilt = true;
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "loadout: category %d -> %d weapons", g_wpnCatIndex,
+                  static_cast<int>(g_wpnList.size()));
+    appendLog(dbg);
+}
+
+const char* const* wpnCatOptions(int* count) {
+    static std::vector<const char*> ptrs;
+    ptrs.clear();
+    ptrs.push_back("All Categories");
+    for (int i = 0; i < kWpnCatCount; ++i) ptrs.push_back(kWpnCats[i]);
+    if (count) *count = static_cast<int>(ptrs.size());
+    return ptrs.data();
+}
+
+const char* const* wpnOptions(int* count) {
+    if (!g_wpnBuilt) wpnApplyFilter();
+    if (count) *count = static_cast<int>(g_wpnPtrs.size());
+    return g_wpnPtrs.data();
+}
+
+void wpnCatChanged() {
+    if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
+    g_wpnIndex = 0;
+    g_wpnBuilt = false;
+    wpnApplyFilter();
+    char buf[160];
+    if (g_wpnCatIndex == 0) {
+        std::snprintf(buf, sizeof(buf), "Weapon category: All Categories (%d weapons).",
+                      static_cast<int>(g_wpnList.size()));
+    } else {
+        std::snprintf(buf, sizeof(buf), "Weapon category: %s (%d weapons).", kWpnCats[g_wpnCatIndex - 1],
+                      static_cast<int>(g_wpnList.size()));
+    }
+    setStatus(buf);
+}
+
+void wpnChanged() {
+    if (!g_wpnBuilt) wpnApplyFilter();
+    if (g_wpnList.empty()) {
+        setStatus("No weapons in this category.");
+        return;
+    }
+    if (g_wpnIndex < 0 || g_wpnIndex >= static_cast<int>(g_wpnList.size())) g_wpnIndex = 0;
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "Selected weapon: %s.", g_wpnList[g_wpnIndex].name);
+    setStatus(buf);
+}
+
+const WeaponDef* wpnSelected() {
+    if (!g_wpnBuilt) wpnApplyFilter();
+    if (g_wpnList.empty()) return nullptr;
+    if (g_wpnIndex < 0 || g_wpnIndex >= static_cast<int>(g_wpnList.size())) g_wpnIndex = 0;
+    return &g_wpnList[g_wpnIndex];
+}
+
+void actGiveSelectedWeapon() {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    const WeaponDef* w = wpnSelected();
+    if (!w) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    const bool ok = giveWeapon(ped, w->hash) != FALSE;
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "loadout: give %s (%08X) ok=%d", w->name, w->hash, ok ? 1 : 0);
+    appendLog(dbg);
+    if (ok) {
+        WAIT(0);
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Gave weapon: %s.", w->name);
+        setStatus(buf);
+    } else {
+        setStatus("The game did not give that weapon.");
+    }
+}
+
+void actGiveSelectedAmmo() {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    const WeaponDef* w = wpnSelected();
+    if (!w) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    VhAmmo ammo[64] = {};
+    int n = pedAmmo(ped, ammo, 64);
+    if (n > 64) n = 64;
+    int mag = 0;
+    for (int i = 0; i < n; ++i) {
+        if (ammo[i].weapon == w->hash) {
+            mag = ammo[i].magazineSize;
+            break;
+        }
+    }
+    if (mag <= 0) {
+        setStatus("Give the weapon first.");
+        return;
+    }
+    if (mag > 100000) mag = 100000;
+    const bool ok = pedAmmoSet(ped, w->hash, mag, 100000) != 0;
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "loadout: ammo %s (%08X) mag=%d ok=%d", w->name, w->hash, mag, ok ? 1 : 0);
+    appendLog(dbg);
+    char buf[140];
+    if (ok) std::snprintf(buf, sizeof(buf), "Ammo full for %s (%d in magazine).", w->name, mag);
+    else std::snprintf(buf, sizeof(buf), "The game did not refill that weapon.");
+    setStatus(buf);
+}
+
+void wpnGiveList(bool currentCategory) {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    const int cat = currentCategory ? g_wpnCatIndex - 1 : -1;
+    int gave = 0, total = 0;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        const WeaponDef& w = kWeapons[i];
+        if (cat >= 0) {
+            if (w.cat != cat) continue;
+        } else {
+            const char* c = kWpnCats[w.cat];
+            if (std::strcmp(c, "Hidden & Unused") == 0 || std::strcmp(c, "Story & NPC Versions") == 0 ||
+                std::strcmp(c, "Gadgets") == 0)
+                continue;
+        }
+        ++total;
+        if (giveWeapon(ped, w.hash) != FALSE) ++gave;
+        if ((total & 3) == 0) WAIT(0);
+    }
+    char buf[200];
+    if (currentCategory) {
+        std::snprintf(buf, sizeof(buf), "Gave %d of %d weapons in this category.", gave, total);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Full loadout: gave %d of %d weapons (the game keeps what fits your wheel).",
+                      gave, total);
+    }
+    setStatus(buf);
+    appendLog(buf);
+}
+
+void actGiveCategoryWeapons() {
+    if (!g_wpnBuilt) wpnApplyFilter();
+    if (g_wpnCatIndex <= 0) {
+        wpnGiveList(false);
+        return;
+    }
+    wpnGiveList(true);
+}
+
+void actGiveAllWeapons() { wpnGiveList(false); }
+
+static const char* const kWpnStatNames[4] = {"accuracy_spread", "recoil_accuracy_max", "recoil_error_time",
+                                             "recoil_recovery_rate"};
+static const float kWpnLaserVals[4] = {0.0f, 0.0f, 0.0f, 100.0f};
+
+void actWpnLaserStats() {
+    const WeaponDef* w = wpnSelected();
+    if (!w) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    int setCount = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (weaponStatSet(w->hash, kWpnStatNames[i], kWpnLaserVals[i])) ++setCount;
+    }
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "loadout: aim stats %s (%08X) set %d/4", w->name, w->hash, setCount);
+    appendLog(dbg);
+    char buf[160];
+    if (setCount > 0) std::snprintf(buf, sizeof(buf), "Laser accuracy set for %s (%d/4 stats).", w->name, setCount);
+    else std::snprintf(buf, sizeof(buf), "Aim stats are not available on this game build.");
+    setStatus(buf);
+}
+
+void actWpnResetStats() {
+    const WeaponDef* w = wpnSelected();
+    if (!w) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    const bool ok = weaponStatClear(w->hash, nullptr) != 0;
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "loadout: aim stats reset %s (%08X) ok=%d", w->name, w->hash, ok ? 1 : 0);
+    appendLog(dbg);
+    char buf[140];
+    if (ok) std::snprintf(buf, sizeof(buf), "Aim stats restored for %s.", w->name);
+    else std::snprintf(buf, sizeof(buf), "No aim stats to restore for that weapon.");
+    setStatus(buf);
+}
+
+void actWpnResetAllStats() {
+    const bool ok = weaponStatClear(0, nullptr) != 0;
+    appendLog(ok ? "loadout: all aim stats restored" : "loadout: no aim stats to restore");
+    setStatus(ok ? "All weapon aim stats restored." : "No weapon aim stats to restore.");
 }
 
 // ---- Menu model -----------------------------------------------------------
@@ -3840,12 +4144,13 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "BODY";
-        page.items.push_back(MenuItem::makeAction("Refresh Body Controls", actRefreshBody));
-        page.items.push_back(MenuItem::makeDynamicChoice("Body Control", &g_bodyIndex, bodyOptions));
-        page.items.push_back(MenuItem::makeAction("Increase Selected (+0.25)", actBodyPlus));
-        page.items.push_back(MenuItem::makeAction("Decrease Selected (-0.25)", actBodyMinus));
+        page.items.push_back(MenuItem::makeDynamicChoice("Body Part", &g_bodyIndex, bodyOptions));
+        page.items.push_back(MenuItem::makeAction("Increase Selected (+0.10)", actBodyPlus));
+        page.items.push_back(MenuItem::makeAction("Decrease Selected (-0.10)", actBodyMinus));
+        page.items.push_back(MenuItem::makeAction("Increase Selected (+0.25)", actBodyPlusBig));
+        page.items.push_back(MenuItem::makeAction("Decrease Selected (-0.25)", actBodyMinusBig));
         page.items.push_back(MenuItem::makeAction("Reset Selected to 0", actBodyReset));
-        page.items.push_back(MenuItem::makeAction("Restore All Body Controls", actBodyRestoreAll));
+        page.items.push_back(MenuItem::makeAction("Reset All Body Parts", actBodyRestoreAll));
         custom.pages.push_back(page);
     }
     g_menu.push_back(custom);
@@ -3862,6 +4167,21 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
         page.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
         page.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
+        combat.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "LOADOUT";
+        page.items.push_back(MenuItem::makeDynamicChoice("Weapon Category", &g_wpnCatIndex, wpnCatOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Weapon", &g_wpnIndex, wpnOptions));
+        page.items.push_back(MenuItem::makeAction("Give Selected Weapon", actGiveSelectedWeapon));
+        page.items.push_back(MenuItem::makeAction("Refill Ammo for Selected Weapon", actGiveSelectedAmmo));
+        page.items.push_back(MenuItem::makeAction("Give All Weapons in Category", actGiveCategoryWeapons));
+        page.items.push_back(MenuItem::makeAction("Give All Weapons (Full Loadout)", actGiveAllWeapons));
+        page.items.push_back(MenuItem::makeAction("Refill All Ammo", actRefillAmmo));
+        page.items.push_back(MenuItem::makeAction("Laser Accuracy (Selected Weapon)", actWpnLaserStats));
+        page.items.push_back(MenuItem::makeAction("Reset Aim Stats (Selected Weapon)", actWpnResetStats));
+        page.items.push_back(MenuItem::makeAction("Reset All Aim Stats", actWpnResetAllStats));
         combat.pages.push_back(page);
     }
     {
@@ -3888,34 +4208,17 @@ void buildMenu() {
     vehicle.name = "VEHICLE";
     {
         MenuPage page;
-        page.name = "MAIN";
-        page.items.push_back(MenuItem::makeToggle("Vehicle God Mode", &g_vehicleGod));
-        page.items.push_back(MenuItem::makeToggle("Auto Repair", &g_autoRepair));
-        page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
-        page.items.push_back(MenuItem::makeToggle("Vehicle Invisible", &g_vehicleInvisible));
-        page.items.push_back(MenuItem::makeToggle("Bulletproof Tyres", &g_bulletproofTyres));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "REPAIR & CLEAN";
-        page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
-        page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
-        page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
-        page.items.push_back(MenuItem::makeAction("Smash All Windows", actSmashWindows));
-        page.items.push_back(MenuItem::makeAction("Delete Vehicle", actDeleteVehicle));
-        page.items.push_back(MenuItem::makeAction("Remove Tracker", actRemoveTracker));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "CONTROLS";
-        page.items.push_back(MenuItem::makeToggle("Auto Flip Upright", &g_autoFlip));
-        page.items.push_back(MenuItem::makeToggle("Lock Doors", &g_lockDoors));
-        page.items.push_back(MenuItem::makeAction("Start Engine", actEngineOn));
-        page.items.push_back(MenuItem::makeAction("Stop Engine", actEngineOff));
-        page.items.push_back(MenuItem::makeAction("Open All Doors", actOpenDoors));
-        page.items.push_back(MenuItem::makeAction("Close All Doors", actCloseDoors));
+        page.name = "MODS AND PAINT";
+        page.items.push_back(MenuItem::makeDynamicChoice("Mod Area", &g_wsArea, wsAreaOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Type", &g_wsTypeIndex, wsTypeOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, wsPartOptions));
+        page.items.push_back(MenuItem::makeAction("Apply Selected", wsApplySelected));
+        page.items.push_back(MenuItem::makeAction("Remove from Type", wsRemoveSelected));
+        page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", actWsTypeSearch));
+        page.items.push_back(MenuItem::makeAction("Show All Type Parts", wsShowAllTypeParts));
+        page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
+        page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
+        page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
         vehicle.pages.push_back(page);
     }
     {
@@ -3948,6 +4251,52 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "MAIN";
+        page.items.push_back(MenuItem::makeToggle("Vehicle God Mode", &g_vehicleGod));
+        page.items.push_back(MenuItem::makeToggle("Auto Repair", &g_autoRepair));
+        page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
+        page.items.push_back(MenuItem::makeToggle("Vehicle Invisible", &g_vehicleInvisible));
+        page.items.push_back(MenuItem::makeToggle("Bulletproof Tyres", &g_bulletproofTyres));
+        page.items.push_back(MenuItem::makeToggle("Auto Flip Upright", &g_autoFlip));
+        page.items.push_back(MenuItem::makeToggle("Lock Doors", &g_lockDoors));
+        page.items.push_back(MenuItem::makeAction("Start Engine", actEngineOn));
+        page.items.push_back(MenuItem::makeAction("Stop Engine", actEngineOff));
+        page.items.push_back(MenuItem::makeAction("Open All Doors", actOpenDoors));
+        page.items.push_back(MenuItem::makeAction("Close All Doors", actCloseDoors));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "REPAIR & CLEAN";
+        page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
+        page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
+        page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
+        page.items.push_back(MenuItem::makeAction("Smash All Windows", actSmashWindows));
+        page.items.push_back(MenuItem::makeAction("Delete Vehicle", actDeleteVehicle));
+        page.items.push_back(MenuItem::makeAction("Remove Tracker", actRemoveTracker));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "FUEL & KEYS";
+        page.items.push_back(MenuItem::makeAction("Refuel", actRefuel));
+        page.items.push_back(MenuItem::makeToggle("Infinite Fuel", &g_infiniteFuel));
+        page.items.push_back(MenuItem::makeAction("Unlock (No Key)", actUnlock));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "DRIVE";
+        page.items.push_back(MenuItem::makeAction("Auto Drive to Waypoint", actAutoDrive));
+        page.items.push_back(MenuItem::makeAction("Cruise Around", actCruise));
+        page.items.push_back(MenuItem::makeAction("Stop Auto Drive", actStopDrive));
+        page.items.push_back(MenuItem::makeToggle("Speedometer", &g_showSpeedo));
+        page.items.push_back(MenuItem::makeChoice("Speed Units", &g_speedUnitIndex, kSpeedUnitNames, kSpeedUnitCount));
+        page.items.push_back(MenuItem::makeChoice("Auto Drive Speed", &g_autoSpeedIndex, kAutoSpeedNames, kAutoSpeedCount));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "HANDLING";
         page.items.push_back(MenuItem::makeChoice("Engine Power", &g_powerIndex, kPowerNames, kPowerCount));
         page.items.push_back(MenuItem::makeChoice("Top Speed", &g_topSpeedIndex, kTopNames, kTopCount));
@@ -3970,80 +4319,6 @@ void buildMenu() {
     }
     {
         MenuPage page;
-        page.name = "PAINT";
-        page.items.push_back(MenuItem::makeChoice("Paint Primary", &g_paintPrimaryIndex, kPaintNames, kPaintCount));
-        page.items.push_back(MenuItem::makeChoice("Paint Secondary", &g_paintSecondaryIndex, kPaintNames, kPaintCount));
-        page.items.push_back(MenuItem::makeChoice("Paint Third", &g_paintThirdIndex, kPaintNames, kPaintCount));
-        page.items.push_back(MenuItem::makeChoice("Paint Fourth", &g_paintFourthIndex, kPaintNames, kPaintCount));
-        page.items.push_back(MenuItem::makeChoice("Paint Fifth", &g_paintFifthIndex, kPaintNames, kPaintCount));
-        page.items.push_back(MenuItem::makeDynamicChoice("Paint Type", &g_wsPaintTypeIndex, wsPaintTypeOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Paint Type", wsApplyPaintType));
-        page.items.push_back(MenuItem::makeAction("Remove Paint Type", wsRemovePaintType));
-        page.items.push_back(MenuItem::makeChoice("SG Paint Slot", &g_sgPaintSlotIndex, kSgPaintSlotNames, 5));
-        page.items.push_back(MenuItem::makeDynamicChoice("SG Colour", &g_sgColourIndex, wsSgColourOptions));
-        page.items.push_back(MenuItem::makeAction("Apply SG Colour", wsApplySgColour));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "BODY & WRAPS";
-        page.items.push_back(MenuItem::makeDynamicChoice("Slot", &g_wsPages[WS_BODY].slotIndex, wsBodySlotOptions));
-        page.items.push_back(MenuItem::makeAction("Search Slot Part by Name...", wsActBodySearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPages[WS_BODY].partIndex, wsBodyPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected Part", wsActBodyApply));
-        page.items.push_back(MenuItem::makeAction("Remove Part from Slot", wsActBodyRemove));
-        page.items.push_back(MenuItem::makeAction("Show All Slot Parts", wsActBodyClear));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "WHEELS";
-        page.items.push_back(MenuItem::makeDynamicChoice("Slot", &g_wsPages[WS_WHEELS].slotIndex, wsWheelsSlotOptions));
-        page.items.push_back(MenuItem::makeAction("Search Slot Part by Name...", wsActWheelsSearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPages[WS_WHEELS].partIndex, wsWheelsPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected Part", wsActWheelsApply));
-        page.items.push_back(MenuItem::makeAction("Remove Part from Slot", wsActWheelsRemove));
-        page.items.push_back(MenuItem::makeAction("Show All Slot Parts", wsActWheelsClear));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "INTERIOR";
-        page.items.push_back(MenuItem::makeDynamicChoice("Slot", &g_wsPages[WS_INTERIOR].slotIndex, wsInteriorSlotOptions));
-        page.items.push_back(MenuItem::makeAction("Search Slot Part by Name...", wsActInteriorSearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPages[WS_INTERIOR].partIndex, wsInteriorPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected Part", wsActInteriorApply));
-        page.items.push_back(MenuItem::makeAction("Remove Part from Slot", wsActInteriorRemove));
-        page.items.push_back(MenuItem::makeAction("Show All Slot Parts", wsActInteriorClear));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "PERFORMANCE";
-        page.items.push_back(MenuItem::makeDynamicChoice("Slot", &g_wsPages[WS_PERF].slotIndex, wsPerfSlotOptions));
-        page.items.push_back(MenuItem::makeAction("Search Slot Part by Name...", wsActPerfSearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPages[WS_PERF].partIndex, wsPerfPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected Part", wsActPerfApply));
-        page.items.push_back(MenuItem::makeAction("Remove Part from Slot", wsActPerfRemove));
-        page.items.push_back(MenuItem::makeAction("Show All Slot Parts", wsActPerfClear));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "EXTRA & SEARCH";
-        page.items.push_back(MenuItem::makeDynamicChoice("Slot", &g_wsPages[WS_EXTRA].slotIndex, wsExtraSlotOptions));
-        page.items.push_back(MenuItem::makeAction("Search Slot Part by Name...", wsActExtraSearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPages[WS_EXTRA].partIndex, wsExtraPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected Part", wsActExtraApply));
-        page.items.push_back(MenuItem::makeAction("Remove Part from Slot", wsActExtraRemove));
-        page.items.push_back(MenuItem::makeAction("Show All Slot Parts", wsActExtraClear));
-        page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
         page.name = "LIGHTS & FX";
         page.items.push_back(MenuItem::makeToggle("Unlimited Nitrous", &g_nitrous));
         page.items.push_back(MenuItem::makeToggle("Rainbow Paint", &g_rainbowPaint));
@@ -4052,25 +4327,6 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Horn Boost (Hold E)", &g_hornBoost));
         page.items.push_back(MenuItem::makeToggle("Police Siren", &g_siren));
         page.items.push_back(MenuItem::makeToggle("Siren Stops Traffic", &g_sirenTraffic));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "FUEL & KEYS";
-        page.items.push_back(MenuItem::makeAction("Refuel", actRefuel));
-        page.items.push_back(MenuItem::makeToggle("Infinite Fuel", &g_infiniteFuel));
-        page.items.push_back(MenuItem::makeAction("Unlock (No Key)", actUnlock));
-        vehicle.pages.push_back(page);
-    }
-    {
-        MenuPage page;
-        page.name = "DRIVE";
-        page.items.push_back(MenuItem::makeAction("Auto Drive to Waypoint", actAutoDrive));
-        page.items.push_back(MenuItem::makeAction("Cruise Around", actCruise));
-        page.items.push_back(MenuItem::makeAction("Stop Auto Drive", actStopDrive));
-        page.items.push_back(MenuItem::makeToggle("Speedometer", &g_showSpeedo));
-        page.items.push_back(MenuItem::makeChoice("Speed Units", &g_speedUnitIndex, kSpeedUnitNames, kSpeedUnitCount));
-        page.items.push_back(MenuItem::makeChoice("Auto Drive Speed", &g_autoSpeedIndex, kAutoSpeedNames, kAutoSpeedCount));
         vehicle.pages.push_back(page);
     }
     g_menu.push_back(vehicle);
@@ -4613,33 +4869,24 @@ void onToggleChanged(const MenuItem& it, bool on) {
 }
 
 void onChoiceChanged(const MenuItem& it) {
-    const int wsSlotPage = wsSlotChoicePage(it.choice);
-    if (wsSlotPage >= 0) {
-        wsSlotChanged(wsSlotPage);
+    if (it.choice == &g_wsArea) {
+        wsAreaChanged();
         return;
     }
-    const int wsPartPage = wsPartChoicePage(it.choice);
-    if (wsPartPage >= 0) {
-        wsPartChanged(wsPartPage);
+    if (it.choice == &g_wsTypeIndex) {
+        wsTypeChanged();
         return;
     }
-    if (it.choice == &g_wsPaintTypeIndex) {
-        wsPaintTypeChanged();
+    if (it.choice == &g_wsPartIndex) {
+        wsPartChanged();
         return;
     }
-    if (it.choice == &g_sgPaintSlotIndex) {
-        if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "SG paint slot: %s.", kSgPaintSlotNames[g_sgPaintSlotIndex]);
-        setStatus(buf);
+    if (it.choice == &g_wpnCatIndex) {
+        wpnCatChanged();
         return;
     }
-    if (it.choice == &g_sgColourIndex) {
-        if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "SG colour: %s (#%06X).", kSgColourNames[g_sgColourIndex],
-                      kSgColourRgb[g_sgColourIndex]);
-        setStatus(buf);
+    if (it.choice == &g_wpnIndex) {
+        wpnChanged();
         return;
     }
     if (it.choice == &g_pedGroupIndex) {
@@ -4684,11 +4931,10 @@ void onChoiceChanged(const MenuItem& it) {
         return;
     }
     if (it.choice == &g_bodyIndex) {
-        if (!g_body.empty()) {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "Body control %.8X = %.2f.", g_body[g_bodyIndex].id, g_body[g_bodyIndex].value);
-            setStatus(buf);
-        }
+        if (g_bodyIndex < 0 || g_bodyIndex >= kBodySliderCount) g_bodyIndex = 0;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%s: %+.2f.", kBodySliders[g_bodyIndex].label, g_bodyVal[g_bodyIndex]);
+        setStatus(buf);
         return;
     }
     if (it.choice == &g_clothCatIndex) {
@@ -4834,16 +5080,6 @@ void onChoiceChanged(const MenuItem& it) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "Wanted level: %d.", g_wantedLevel);
         setStatus(buf);
-    } else if (it.choice == &g_paintPrimaryIndex) {
-        wsApplyPaintChoice(1, g_paintPrimaryIndex, "Paint Primary");
-    } else if (it.choice == &g_paintSecondaryIndex) {
-        wsApplyPaintChoice(2, g_paintSecondaryIndex, "Paint Secondary");
-    } else if (it.choice == &g_paintThirdIndex) {
-        wsApplyPaintChoice(3, g_paintThirdIndex, "Paint Third");
-    } else if (it.choice == &g_paintFourthIndex) {
-        wsApplyPaintChoice(4, g_paintFourthIndex, "Paint Fourth");
-    } else if (it.choice == &g_paintFifthIndex) {
-        wsApplyPaintChoice(5, g_paintFifthIndex, "Paint Fifth");
     } else if (it.choice == &g_gravityIndex) {
         const bool ok = game::setGravityLevel(g_gravityIndex);
         char buf[96];
@@ -5005,6 +5241,18 @@ void useItem(MenuItem& it, int adjust) {
             actWearSgResult();
             return;
         }
+        if (adjust == 0 && it.choice == &g_wornIndex) {
+            actRemoveWornPiece();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_wsPartIndex) {
+            wsApplySelected();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_wpnIndex) {
+            actGiveSelectedWeapon();
+            return;
+        }
         if (adjust == 0 && it.choice == &g_vehicleIndex) {
             actSpawn();  // Enter / A on Car spawns the shown car
             return;
@@ -5072,7 +5320,7 @@ void processKeys() {
                     else if (g_textKind == 6)
                         applySgSearch(typed);
                     else if (g_textKind == 7)
-                        wsApplySlotSearch(g_wsSearchPage, typed);
+                        wsApplyTypeSearch(typed);
                     else if (g_textKind == 8)
                         wsApplyAnySearch(typed);
                     else
@@ -5351,6 +5599,15 @@ void tickApply() {
         if (g_autoRepair && game::vehicleDamaged()) game::repairVehicle();
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
+        {
+            bool anyBody = false;
+            for (int i = 0; i < kBodySliderCount; ++i)
+                if (g_bodySet[i]) anyBody = true;
+            if (anyBody) {
+                for (int i = 0; i < kBodySliderCount; ++i)
+                    if (g_bodySet[i]) bodyApplySlider(ped, i, g_bodyVal[i]);
+            }
+        }
         if (g_noRecoil) recoilApply(ped);
         if (g_explosiveAmmo) game::setExplosiveAmmo(true);
         if (g_fireAmmo) game::setFireAmmo(true);
