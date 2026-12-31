@@ -893,7 +893,12 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
 
     // Text entry popup (Spawn by Model Name / Search Car by Name).
     if (g_textMode) {
-        const bool search = (g_textKind == 2);
+        const bool search = (g_textKind == 2 || g_textKind == 4 || g_textKind == 5);
+        const char* title = "SPAWN BY MODEL NAME";
+        if (g_textKind == 2) title = "SEARCH CAR BY NAME";
+        else if (g_textKind == 3) title = "PED MODEL BY NAME";
+        else if (g_textKind == 4) title = "SEARCH CLOTHING BY NAME";
+        else if (g_textKind == 5) title = "SEARCH HAIR BY NAME";
         const float bw = rw;
         const float bh = 0.0560f * S;
         const float bx = rx;
@@ -905,15 +910,23 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
         drawRect(bx, by, ft, bh, accent);
         drawRect(bx + bw - ft, by, ft, bh, accent);
         drawRect(bx, by, bw, bh, 0x0A0A0A88);
-        textFit(search ? "SEARCH CAR BY NAME" : "SPAWN BY MODEL NAME", bx + 0.006f * S, by + 0.0052f * S, 0.0088f * S,
-                bw - 0.012f * S, accent, 0);
+        textFit(title, bx + 0.006f * S, by + 0.0052f * S, 0.0088f * S, bw - 0.012f * S, accent, 0);
         char shown[80];
         if (g_textLen > 0) std::snprintf(shown, sizeof(shown), "%s_", g_textBuf);
-        else std::snprintf(shown, sizeof(shown), "%s", search ? "(type part of a car name)" : "(type model name)");
+        else {
+            const char* hint = "(type model name)";
+            if (g_textKind == 2) hint = "(type part of a car name)";
+            else if (g_textKind == 3) hint = "(type a ped model name, e.g. a_f_y_...)";
+            else if (g_textKind == 4) hint = "(type part of a clothing name)";
+            else if (g_textKind == 5) hint = "(type part of a hair style name)";
+            std::snprintf(shown, sizeof(shown), "%s", hint);
+        }
         const float avail = bw - 0.012f * S;
         const float size = fitSize(shown, 0.0130f * S, avail);
         textFit(shown, bx + 0.006f * S, by + 0.0180f * S, size, avail, g_textLen > 0 ? C_TEXT : C_MUTED, 0);
-        textFit(search ? "Enter Search   Bksp Delete   Esc Cancel" : "Enter Spawn   Bksp Delete   Esc Cancel",
+        textFit(search ? "Enter Search   Bksp Delete   Esc Cancel"
+                       : (g_textKind == 3 ? "Enter Change   Bksp Delete   Esc Cancel"
+                                          : "Enter Spawn   Bksp Delete   Esc Cancel"),
                 bx + 0.006f * S, by + 0.0410f * S, 0.0068f * S, avail, C_DIM, 0);
     }
     }  // if (st.open)

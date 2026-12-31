@@ -368,3 +368,13 @@ helper scripts for this game build.
 - New World action: Delete All Trains removes the trains on the map.
 - The second saved position is saved in settings.ini.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.47 (player customization batch)
+- New top-level CUSTOMIZATION tab with five pages: MODEL, WARDROBE, CLOTHING, HAIR and BODY.
+- MODEL: ped group and model choice (24 groups, 2715 ped models), Change to Selected Model, Back to My Character, Random Model (This Group), Model by Name..., Play as Nearest NPC, and four saved model slots. Press Enter on the Model choice to change to it. A model change is refused in a vehicle or while the game is saving. The game's own saves wait while you are another model, so a save cannot store the model.
+- WARDROBE: five outfit slots (Save Current Outfit to Slot, Wear Outfit from Slot, Clear Outfit Slot), Save Nearest Clothes to Slot, Wear Nearest Person's Clothes, Restore Original Outfit (a backup of your look is made on your first change), Remove Hat, Glasses, Helmet, Refresh Worn Pieces and Take Off Selected Worn Piece.
+- CLOTHING: Clothing Category and Clothing Gender filters, List Clothing in Category, Search Clothing by Name..., a clothing match choice, Wear Selected Clothing, Wear Nearest Person's Clothes and Wear Nearest Person's Full Look. The list has 6312 clothing and cosmetic items with names, gender tags and item hashes; it needs no vicerpf.
+- HAIR: Hair Gender filter, List All Hair Styles, Search Hair by Name..., Hair Style choice, Wear Selected Hair Style, Remove Hair (Bald), Wear Nearest Person's Hair (Full Look) and Restore Original Outfit.
+- BODY: Refresh Body Controls, Body Control choice, Increase Selected (+0.25), Decrease Selected (-0.25), Reset Selected to 0 and Restore All Body Controls.
+- Notes: outfit slots and the original-look backup are kept for the game session only. Saved model slots are kept in settings.ini. Clothing and hair names, categories and genders come from the Kerosene wardrobe catalogue by ACDevkit (MIT License).
+- Screen Effect options are unchanged in this version.

@@ -19,6 +19,8 @@
 #include "menu.h"
 #include "vehicle_data.inc"
 #include "real_car_names.inc"
+#include "ped_data.inc"
+#include "wardrobe_data.inc"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -118,6 +120,12 @@ Entity g_rbVeh{};
 uint32_t g_recoilWeapons[16] = {};
 int g_recoilCount = 0;
 bool g_effectNightActive = false;
+int g_pedGroupIndex = 0;
+int g_pedModelIndex = 0;
+int g_savedModelSlot = 0;
+int g_outfitSlot = 0;
+uint64_t g_savedModelKeys[4] = {};
+std::string g_savedModelNames[4];
 bool g_neverDrown = false;
 bool g_noCriticalHits = false;
 bool g_sprintIndoors = false;
@@ -722,6 +730,13 @@ void saveSettings() {
                  g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
                  g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
                  static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f));
+    std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\n", g_pedGroupIndex,
+                 g_pedModelIndex, g_savedModelSlot, g_outfitSlot);
+    for (int i = 0; i < 4; ++i) {
+        if (g_savedModelKeys[i])
+            std::fprintf(f, "saved_model_%d=%016llx|%s\n", i, static_cast<unsigned long long>(g_savedModelKeys[i]),
+                         g_savedModelNames[i].c_str());
+    }
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -861,12 +876,39 @@ void loadSettings() {
         else if (std::strcmp(key, "teleport_gun") == 0) g_teleportGun = value != 0;
         else if (std::strcmp(key, "zero_gravity") == 0) g_zeroGravity = value != 0;
         else if (std::strcmp(key, "freeze_weather") == 0) g_freezeWeather = value != 0;
+        else if (std::strcmp(key, "custom_group") == 0) g_pedGroupIndex = value;
+        else if (std::strcmp(key, "custom_model") == 0) g_pedModelIndex = value;
+        else if (std::strcmp(key, "saved_model_slot") == 0) g_savedModelSlot = value;
+        else if (std::strcmp(key, "outfit_slot") == 0) g_outfitSlot = value;
+        if (std::strncmp(key, "saved_model_", 12) == 0) {
+            const int slot = std::atoi(key + 12);
+            if (slot >= 0 && slot < 4) {
+                const char* v = eq + 1;
+                char hex[32] = {};
+                if (const char* bar = std::strchr(v, '|')) {
+                    size_t len = static_cast<size_t>(bar - v);
+                    if (len > 31) len = 31;
+                    std::memcpy(hex, v, len);
+                    hex[len] = '\0';
+                    std::string nm = bar + 1;
+                    while (!nm.empty() && (nm.back() == '\r' || nm.back() == '\n' || nm.back() == ' ')) nm.pop_back();
+                    g_savedModelNames[slot] = nm;
+                } else {
+                    std::snprintf(hex, sizeof(hex), "%s", v);
+                }
+                g_savedModelKeys[slot] = std::strtoull(hex, nullptr, 16);
+            }
+        }
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
     }
     std::fclose(f);
     if (g_weatherIndex < 0 || g_weatherIndex >= kWeatherCount) g_weatherIndex = 0;
+    if (g_pedGroupIndex < 0 || g_pedGroupIndex >= kPedGroupCount) g_pedGroupIndex = 0;
+    if (g_pedModelIndex < 0 || g_pedModelIndex >= kPedGroups[g_pedGroupIndex].count) g_pedModelIndex = 0;
+    if (g_savedModelSlot < 0 || g_savedModelSlot >= 4) g_savedModelSlot = 0;
+    if (g_outfitSlot < 0 || g_outfitSlot >= 5) g_outfitSlot = 0;
     if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
@@ -915,6 +957,1074 @@ void loadSettings() {
     g_searchIndex = 0;
     rebuildSpawnLists();
     syncCurrentFavorite();
+}
+
+// ---- Player customization: model changer, wardrobe, clothing, hair, body ---
+struct CatItem {
+    uint32_t key = 0;
+    std::string id;
+    std::string name;
+    uint16_t category = 1;
+    uint8_t gender = 0;
+};
+struct WornEntry {
+    uint32_t item = 0;
+    uint32_t category = 0;
+};
+struct BodyEntry {
+    uint32_t id = 0;
+    float value = 0.0f;
+    float start = 0.0f;
+};
+
+constexpr int kOutfitSlotCount = 5;
+constexpr int kSavedModelSlotCount = 4;
+const char* const kOutfitSlotNames[kOutfitSlotCount] = {"Outfit 1", "Outfit 2", "Outfit 3", "Outfit 4", "Outfit 5"};
+const char* const kSavedSlotNames[kSavedModelSlotCount] = {"Slot 1", "Slot 2", "Slot 3", "Slot 4"};
+const char* const kGenderNames[] = {"All", "Men", "Women"};
+constexpr int kGenderCount = 3;
+
+uint32_t g_outfitIds[kOutfitSlotCount] = {};
+uint32_t g_backupOutfit = 0;
+bool g_haveBackupOutfit = false;
+bool g_haveOwnPed = false;
+Entity g_ownPed{};
+Entity g_modelPed{};
+uint64_t g_modelKeyNow = 0;
+
+std::vector<CatItem> g_catalog;
+bool g_catalogLoaded = false;
+int g_clothCatIndex = 0;
+int g_clothGenderIndex = 0;
+int g_hairGenderIndex = 0;
+std::string g_clothQuery;
+std::string g_hairQuery;
+bool g_hairListed = false;
+int g_hairCatIndex = 0;
+std::vector<CatItem> g_clothResults;
+std::vector<std::string> g_clothLabels;
+std::vector<const char*> g_clothPtrs;
+int g_clothIndex = 0;
+std::vector<CatItem> g_hairList;
+std::vector<std::string> g_hairLabels;
+std::vector<const char*> g_hairPtrs;
+int g_hairIndex = 0;
+std::vector<WornEntry> g_worn;
+std::vector<std::string> g_wornLabels;
+std::vector<const char*> g_wornPtrs;
+int g_wornIndex = 0;
+std::vector<BodyEntry> g_body;
+std::vector<std::string> g_bodyLabels;
+std::vector<const char*> g_bodyPtrs;
+int g_bodyIndex = 0;
+
+constexpr uint64_t NC_CHANGE_PLAYER_PED = 0x0AB768C90340657CULL;
+constexpr uint64_t NC_GET_PLAYER_INDEX = 0x26A8372BB81C7A4FULL;
+constexpr uint64_t NC_GET_ENTITY_MODEL = 0x6DEF2C9A2589560CULL;
+constexpr uint64_t NC_GET_CLOSEST_PED = 0x58807E9B3CC54789ULL;
+constexpr uint64_t NC_GET_PLAYER_AIM_PED = 0xF47CF152597E83EEULL;
+constexpr uint64_t NC_KNOCK_OFF_PED_PROP = 0xC99EA0B790287E95ULL;
+constexpr uint64_t NC_GET_STATUS_OF_SAVEGAME_OPERATION = 0x086AC7EAE4F9A5D4ULL;
+constexpr uint64_t NC_REQUEST_OUTFIT_COLLECTION = 0xF3C87E2F9F2FF6B1ULL;
+constexpr uint64_t NC_COPY_PED_OUTFIT_TO_COLLECTION = 0xB50C7619AE6B8700ULL;
+constexpr uint64_t NC_INSERT_OUTFIT_COLLECTION_ITEM = 0x702229C7017811F7ULL;
+constexpr uint64_t NC_RELEASE_OUTFIT_COLLECTION = 0x8D7FC24751107432ULL;
+constexpr uint64_t NC_DELETE_ENTITY = 0x42E65B68B32C7387ULL;
+constexpr uint64_t NC_SET_ENTITY_AS_MISSION = 0xF7D1A79123E63D77ULL;
+constexpr uint64_t NC_SET_VISIBLE = 0x37B27ED0E86B4B03ULL;
+constexpr uint64_t NC_SET_COLLISION = 0xF6BAC47309907DF6ULL;
+constexpr uint64_t NC_FREEZE_POSITION = 0x294E68AB82610485ULL;
+constexpr uint64_t NC_SET_INVINCIBLE = 0x3BD903475A3C78C9ULL;
+constexpr uint64_t NC_SET_HEADING = 0xBA3B9AE430D463F9ULL;
+constexpr uint64_t NC_SET_COORDS = 0x53E25C7ADC65CCAEULL;
+
+std::string lowerStr(const std::string& s) {
+    std::string o = s;
+    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return o;
+}
+
+std::string foldText(const std::string& s) {
+    std::string o;
+    for (unsigned char c : s) {
+        if (c < 128) {
+            if (std::isalnum(c)) o += static_cast<char>(std::tolower(c));
+        } else {
+            o += static_cast<char>(c);
+        }
+    }
+    return o;
+}
+
+std::string shortLabel(const std::string& s, size_t maxLen = 40) {
+    if (s.size() <= maxLen) return s;
+    return s.substr(0, maxLen > 3 ? maxLen - 3 : 0) + "...";
+}
+
+std::string modelDisplayName(uint64_t key) {
+    for (int gi = 0; gi < kPedGroupCount; ++gi)
+        for (int mi = 0; mi < kPedGroups[gi].count; ++mi)
+            if (kPedGroups[gi].models[mi].key == key) return kPedGroups[gi].models[mi].name;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "0x%016llX", static_cast<unsigned long long>(key));
+    return buf;
+}
+
+std::string jsonUnescape(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '\\' && i + 1 < s.size()) {
+            const char c = s[++i];
+            if (c == 'n') o += '\n';
+            else if (c == 't') o += '\t';
+            else if (c == 'r') o += '\r';
+            else if (c == 'u') {
+                if (i + 4 < s.size()) i += 4;
+                o += '?';
+            } else o += c;
+        } else {
+            o += s[i];
+        }
+    }
+    return o;
+}
+
+bool jsonField(const std::string& obj, const char* key, std::string* out) {
+    const std::string pat = std::string("\"") + key + "\":";
+    size_t p = obj.find(pat);
+    if (p == std::string::npos) return false;
+    p += pat.size();
+    while (p < obj.size() && (obj[p] == ' ' || obj[p] == '\t' || obj[p] == '\n' || obj[p] == '\r')) ++p;
+    if (p >= obj.size() || obj[p] != '"') return false;
+    ++p;
+    std::string raw;
+    while (p < obj.size() && obj[p] != '"') {
+        if (obj[p] == '\\' && p + 1 < obj.size()) {
+            raw += obj[p];
+            raw += obj[p + 1];
+            p += 2;
+        } else {
+            raw += obj[p++];
+        }
+    }
+    *out = jsonUnescape(raw);
+    return true;
+}
+
+void parseClothingJson(const std::string& json) {
+    g_catalog.clear();
+    size_t i = 0;
+    while (i < json.size()) {
+        const size_t open = json.find('{', i);
+        if (open == std::string::npos) break;
+        size_t j = open + 1;
+        bool inStr = false, esc = false;
+        int depth = 1;
+        for (; j < json.size() && depth > 0; ++j) {
+            const char c = json[j];
+            if (inStr) {
+                if (esc) esc = false;
+                else if (c == '\\') esc = true;
+                else if (c == '"') inStr = false;
+            } else {
+                if (c == '"') inStr = true;
+                else if (c == '{') ++depth;
+                else if (c == '}') --depth;
+            }
+        }
+        if (depth != 0) break;
+        const std::string obj = json.substr(open, j - open);
+        i = j;
+        std::string key, id, label, name;
+        if (!jsonField(obj, "key", &key)) continue;
+        jsonField(obj, "id", &id);
+        jsonField(obj, "label", &label);
+        jsonField(obj, "name", &name);
+        if (key.empty() || key.size() > 8) continue;
+        bool hex = true;
+        for (char c : key) if (!std::isxdigit(static_cast<unsigned char>(c))) hex = false;
+        if (!hex) continue;
+        const unsigned long k = std::strtoul(key.c_str(), nullptr, 16);
+        if (!k) continue;
+        CatItem item;
+        item.key = static_cast<uint32_t>(k);
+        item.id = id;
+        item.name = !name.empty() ? name : (!label.empty() ? label : id);
+        if (item.name.empty()) {
+            char b[16];
+            std::snprintf(b, sizeof(b), "%.8X", item.key);
+            item.name = b;
+        }
+        g_catalog.push_back(std::move(item));
+    }
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "catalog: %d clothing items loaded", static_cast<int>(g_catalog.size()));
+    appendLog(dbg);
+}
+
+bool ensureClothingCatalog(bool = false) {
+    if (g_catalogLoaded) return true;
+    g_catalog.clear();
+    g_catalog.reserve(kWardrobeItemCount);
+    for (const WardrobeItem& w : kWardrobeItems) {
+        CatItem item;
+        item.key = w.key;
+        item.category = w.category;
+        item.gender = w.gender;
+        item.id = (w.category > 0 && w.category < kWardrobeCatCount) ? kWardrobeCats[w.category] : "";
+        item.name = w.name;
+        g_catalog.push_back(std::move(item));
+    }
+    for (int i = 1; i < kWardrobeCatCount; ++i) {
+        if (std::strcmp(kWardrobeCats[i], "Hairstyles") == 0) {
+            g_hairCatIndex = i;
+            break;
+        }
+    }
+    g_catalogLoaded = true;
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "catalog: %d wardrobe items loaded", static_cast<int>(g_catalog.size()));
+    appendLog(dbg);
+    return true;
+}
+
+const CatItem* findCatalogItem(uint32_t key) {
+    if (!g_catalogLoaded) return nullptr;
+    for (const CatItem& it : g_catalog)
+        if (it.key == key) return &it;
+    return nullptr;
+}
+
+bool gameSavingNow() {
+    if (autosaveRunning() == 1) return true;
+    return callNative<int>(NC_GET_STATUS_OF_SAVEGAME_OPERATION, 0) == 1 ||
+           callNative<int>(NC_GET_STATUS_OF_SAVEGAME_OPERATION, 1) == 1;
+}
+
+void parkEntity(Entity e, bool on) {
+    if (!game::exists(e)) return;
+    callNative<void>(NC_SET_VISIBLE, e, !on);
+    callNative<void>(NC_SET_COLLISION, e, !on, !on, false);
+    callNative<void>(NC_FREEZE_POSITION, e, on);
+    callNative<void>(NC_SET_INVINCIBLE, e, on);
+}
+
+void removePedNow(Entity e) {
+    if (!game::exists(e)) return;
+    Entity ref = e;
+    callNative<void>(NC_SET_ENTITY_AS_MISSION, ref, true, true);
+    callNative<void>(NC_DELETE_ENTITY, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&ref)));
+    WAIT(0);
+    if (game::exists(e)) {
+        ref = e;
+        callNative<void>(NC_DELETE_ENTITY, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&ref)));
+    }
+}
+
+bool switchPlayerTo(Entity e) {
+    const int idx = callNative<int>(NC_GET_PLAYER_INDEX);
+    const int said = callNative<int>(NC_CHANGE_PLAYER_PED, idx, e, false, true, false);
+    for (int i = 0; i < 12 && game::playerPed() != e; ++i) WAIT(0);
+    if (game::playerPed() != e) {
+        char dbg[128];
+        std::snprintf(dbg, sizeof(dbg), "model: CHANGE_PLAYER_PED returned %d and the ped did not change", said);
+        appendLog(dbg);
+        return false;
+    }
+    return true;
+}
+
+void reapplyPlayerState(Entity ped) {
+    if (!game::exists(ped)) return;
+    if (g_god) game::setEntityInvincible(ped, true);
+    if (g_invisible) game::setEntityVisible(ped, false);
+    if (g_freezePlayer) game::setFreezePosition(ped, true);
+    if (g_noRagdoll) game::setNoRagdoll(ped, true);
+    if (g_neverWanted) game::setNeverWanted(ped, true);
+    if (g_policeIgnore) game::setPoliceIgnore(ped, true);
+    if (g_everyoneIgnore) game::setEveryoneIgnore(ped, true);
+    if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
+    if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
+    if (g_oneHitKill) game::setOutgoingDamage(ped, 100.0f);
+}
+
+void modelGuardTick() {
+    if (!g_haveOwnPed) return;
+    if (!game::exists(g_ownPed)) {
+        appendLog("model: own character is gone");
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+        return;
+    }
+    const Entity cur = game::playerPed();
+    if (!cur.valid()) return;
+    if (cur == g_ownPed) {
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+        return;
+    }
+    if (cur != g_modelPed) {
+        parkEntity(g_ownPed, false);
+        if (game::exists(g_modelPed)) removePedNow(g_modelPed);
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+        appendLog("model: the game gave another ped; own character put back in the world");
+        return;
+    }
+    holdGameSaves(1200);
+    holdPauseSave(1200, "Project Unknown: change model");
+}
+
+bool changeModelTo(uint64_t key, const std::string& label) {
+    if (!key) {
+        setStatus("No model selected.");
+        return false;
+    }
+    Entity cur = game::playerPed();
+    if (!game::exists(cur)) {
+        setStatus("No player ped.");
+        return false;
+    }
+    if (game::playerVehicle().valid()) {
+        setStatus("Get out of the vehicle first.");
+        return false;
+    }
+    if (g_haveOwnPed && !game::exists(g_ownPed)) {
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+    }
+    if (g_haveOwnPed && cur != g_modelPed) {
+        // The game gave us another ped since the change; forget the stale model state.
+        parkEntity(g_ownPed, false);
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+    }
+    const uint64_t curKey = callNative<uint64_t>(NC_GET_ENTITY_MODEL, cur);
+    if (curKey == key) {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "You already use %s.", label.c_str());
+        setStatus(buf);
+        return false;
+    }
+    holdGameSaves(6000);
+    if (gameSavingNow()) {
+        setStatus("The game is saving. Try again in a moment.");
+        return false;
+    }
+    const Vector3 at = game::coords(cur);
+    const float h = game::heading(cur);
+    parkEntity(cur, true);
+    Entity e{};
+    const bool spawned = spawnPed(key, at, h, &e) != 0 && game::exists(e);
+    if (!spawned) {
+        parkEntity(cur, false);
+        char dbg[160];
+        std::snprintf(dbg, sizeof(dbg), "model: game refused %s (0x%016llX)", label.c_str(), static_cast<unsigned long long>(key));
+        appendLog(dbg);
+        setStatus("The game refused that model.");
+        return false;
+    }
+    if (gameSavingNow()) {
+        removePedNow(e);
+        parkEntity(cur, false);
+        setStatus("The game is saving. Try again in a moment.");
+        return false;
+    }
+    if (!switchPlayerTo(e)) {
+        removePedNow(e);
+        parkEntity(cur, false);
+        setStatus("The game would not switch to that model.");
+        return false;
+    }
+    if (!g_haveOwnPed) {
+        g_ownPed = cur;
+        g_haveOwnPed = true;
+    } else {
+        removePedNow(cur);
+    }
+    g_modelPed = e;
+    g_modelKeyNow = key;
+    reapplyPlayerState(e);
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "model: now %s (0x%016llX)", label.c_str(), static_cast<unsigned long long>(key));
+    appendLog(dbg);
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "You are now %s.", label.c_str());
+    setStatus(buf);
+    return true;
+}
+
+void backToOwnCharacter() {
+    if (!g_haveOwnPed || !g_modelPed.valid()) {
+        setStatus("You are already your own character.");
+        return;
+    }
+    if (!game::exists(g_ownPed)) {
+        g_haveOwnPed = false;
+        g_modelPed = {};
+        g_modelKeyNow = 0;
+        setStatus("Your own character is gone. Load a save.");
+        return;
+    }
+    Entity cur = game::playerPed();
+    if (game::playerVehicle().valid()) {
+        setStatus("Get out of the vehicle first.");
+        return;
+    }
+    const Vector3 at = game::coords(cur);
+    const float h = game::heading(cur);
+    parkEntity(cur, true);
+    callNative<void>(NC_SET_COORDS, g_ownPed, at, false, false, false, 0.0f);
+    callNative<void>(NC_SET_HEADING, g_ownPed, h);
+    parkEntity(g_ownPed, false);
+    if (!switchPlayerTo(g_ownPed)) {
+        parkEntity(g_ownPed, true);
+        parkEntity(cur, false);
+        setStatus("The game would not switch you back.");
+        return;
+    }
+    removePedNow(cur);
+    const Entity own = g_ownPed;
+    g_haveOwnPed = false;
+    g_modelPed = {};
+    g_modelKeyNow = 0;
+    reapplyPlayerState(own);
+    appendLog("model: back to own character");
+    setStatus("You are your own character again.");
+}
+
+Entity nearestPedLocal() {
+    const Entity p = game::playerPed();
+    if (!game::exists(p)) return {};
+    const int idx = callNative<int>(NC_GET_PLAYER_INDEX);
+    alignas(16) Entity aimed{};
+    if (callNative<bool>(NC_GET_PLAYER_AIM_PED, idx, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&aimed))) &&
+        game::exists(aimed) && aimed != p)
+        return aimed;
+    const bool parked = g_haveOwnPed && g_ownPed != p && game::exists(g_ownPed);
+    const Vector3 at = game::coords(p);
+    Vector3 ownAt = at;
+    if (parked) {
+        ownAt = game::coords(g_ownPed);
+        const Vector3 away{ownAt.x, ownAt.y, ownAt.z - 200.0f, 0.0f};
+        callNative<void>(NC_SET_COORDS, g_ownPed, away, false, false, false, 0.0f);
+    }
+    alignas(16) uint64_t out[2] = {};
+    const bool found = callNative<bool>(NC_GET_CLOSEST_PED, at, 30.0f, true, true,
+                                        static_cast<uint64_t>(reinterpret_cast<uintptr_t>(out)), false, false, false, false);
+    if (parked) callNative<void>(NC_SET_COORDS, g_ownPed, ownAt, false, false, false, 0.0f);
+    if (!found) return {};
+    const Entity c{out[0], out[1]};
+    if (!game::exists(c) || c == p || (parked && c == g_ownPed)) return {};
+    return c;
+}
+
+void rebuildClothPtrs() {
+    g_clothPtrs.clear();
+    for (const std::string& s : g_clothLabels) g_clothPtrs.push_back(s.c_str());
+}
+void rebuildHairPtrs() {
+    g_hairPtrs.clear();
+    for (const std::string& s : g_hairLabels) g_hairPtrs.push_back(s.c_str());
+}
+
+const char* const* pedGroupOptions(int* count) {
+    static const char* ptrs[kPedGroupCount];
+    static bool ready = false;
+    if (!ready) {
+        for (int i = 0; i < kPedGroupCount; ++i) ptrs[i] = kPedGroups[i].title;
+        ready = true;
+    }
+    if (count) *count = kPedGroupCount;
+    return ptrs;
+}
+
+const char* const* pedModelOptions(int* count) {
+    static std::vector<const char*> ptrs;
+    static int cachedGroup = -1;
+    if (g_pedGroupIndex < 0 || g_pedGroupIndex >= kPedGroupCount) g_pedGroupIndex = 0;
+    if (cachedGroup != g_pedGroupIndex) {
+        ptrs.clear();
+        const PedGroup& g = kPedGroups[g_pedGroupIndex];
+        for (int i = 0; i < g.count; ++i) ptrs.push_back(g.models[i].name);
+        cachedGroup = g_pedGroupIndex;
+    }
+    if (count) *count = static_cast<int>(ptrs.size());
+    return ptrs.data();
+}
+
+const char* const* wornOptions(int* count) {
+    if (count) *count = static_cast<int>(g_wornPtrs.size());
+    return g_wornPtrs.data();
+}
+const char* const* bodyOptions(int* count) {
+    if (count) *count = static_cast<int>(g_bodyPtrs.size());
+    return g_bodyPtrs.data();
+}
+const char* const* clothOptions(int* count) {
+    if (count) *count = static_cast<int>(g_clothPtrs.size());
+    return g_clothPtrs.data();
+}
+const char* const* hairOptions(int* count) {
+    if (count) *count = static_cast<int>(g_hairPtrs.size());
+    return g_hairPtrs.data();
+}
+
+void ensureBackupOutfit(Entity ped) {
+    if (g_haveBackupOutfit) return;
+    const uint32_t id = outfitSave(ped);
+    if (id) {
+        g_backupOutfit = id;
+        g_haveBackupOutfit = true;
+        appendLog("look: original outfit saved");
+    }
+}
+
+bool applyFullLook(Entity target, Entity ped) {
+    const uint32_t id = outfitSave(target);
+    if (!id) return false;
+    const bool ok = outfitApply(ped, id) != 0;
+    outfitRelease(id);
+    appendLog(ok ? "look: full copy ok" : "look: full copy failed");
+    return ok;
+}
+
+void wearCatalogItem(const CatItem& ci, const char* what) {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    ensureBackupOutfit(ped);
+    const int coll = callNative<int>(NC_REQUEST_OUTFIT_COLLECTION);
+    if (!coll) {
+        setStatus("Could not start an outfit change.");
+        return;
+    }
+    const bool copied = callNative<bool>(NC_COPY_PED_OUTFIT_TO_COLLECTION, ped, coll);
+    const bool inserted = callNative<bool>(NC_INSERT_OUTFIT_COLLECTION_ITEM, coll, static_cast<uint64_t>(ci.key));
+    const bool applied = copied && inserted && outfitApply(ped, static_cast<uint32_t>(coll)) != 0;
+    callNative<void>(NC_RELEASE_OUTFIT_COLLECTION, coll);
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X copy=%d insert=%d apply=%d", what, ci.key, copied ? 1 : 0,
+                  inserted ? 1 : 0, applied ? 1 : 0);
+    appendLog(dbg);
+    if (applied) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Put on: %s.", shortLabel(ci.name, 60).c_str());
+        setStatus(buf);
+    } else {
+        setStatus("The game could not put that item on.");
+    }
+}
+
+void rebuildWornList() {
+    g_worn.clear();
+    g_wornLabels.clear();
+    g_wornPtrs.clear();
+    const Entity ped = game::playerPed();
+    int n = 0;
+    if (game::exists(ped)) {
+        VhWornPiece buf[128];
+        n = pedWorn(ped, buf, 128);
+        if (n < 0) n = 0;
+        if (n > 128) n = 128;
+        for (int i = 0; i < n; ++i) {
+            if (!buf[i].item) continue;
+            WornEntry e;
+            e.item = buf[i].item;
+            e.category = buf[i].category;
+            g_worn.push_back(e);
+            const CatItem* name = findCatalogItem(e.item);
+            char lbl[128];
+            if (name)
+                std::snprintf(lbl, sizeof(lbl), "%s [%.8X]", shortLabel(name->name, 34).c_str(), e.category);
+            else
+                std::snprintf(lbl, sizeof(lbl), "Item %.8X [%.8X]", e.item, e.category);
+            g_wornLabels.push_back(lbl);
+        }
+        char dbg[64];
+        std::snprintf(dbg, sizeof(dbg), "worn: %d pieces", static_cast<int>(g_worn.size()));
+        appendLog(dbg);
+    }
+    for (const std::string& s : g_wornLabels) g_wornPtrs.push_back(s.c_str());
+    if (g_wornIndex >= static_cast<int>(g_worn.size())) g_wornIndex = g_worn.empty() ? 0 : static_cast<int>(g_worn.size()) - 1;
+}
+
+void rebuildBodyList() {
+    g_bodyLabels.clear();
+    g_bodyPtrs.clear();
+    std::vector<BodyEntry> next;
+    const Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        VhBodyControl buf[128];
+        int n = pedBody(ped, buf, 128);
+        if (n < 0) n = 0;
+        if (n > 128) n = 128;
+        for (int i = 0; i < n; ++i) {
+            if (!buf[i].id) continue;
+            BodyEntry e;
+            e.id = buf[i].id;
+            e.value = buf[i].value;
+            e.start = buf[i].value;
+            for (const BodyEntry& old : g_body) {
+                if (old.id == e.id) {
+                    e.start = old.start;
+                    break;
+                }
+            }
+            next.push_back(e);
+        }
+        char dbg[64];
+        std::snprintf(dbg, sizeof(dbg), "body: %d controls", static_cast<int>(next.size()));
+        appendLog(dbg);
+    }
+    g_body = next;
+    for (const BodyEntry& e : g_body) {
+        char lbl[64];
+        std::snprintf(lbl, sizeof(lbl), "Body %.8X = %.2f", e.id, e.value);
+        g_bodyLabels.push_back(lbl);
+    }
+    for (const std::string& s : g_bodyLabels) g_bodyPtrs.push_back(s.c_str());
+    if (g_bodyIndex >= static_cast<int>(g_body.size())) g_bodyIndex = g_body.empty() ? 0 : static_cast<int>(g_body.size()) - 1;
+}
+
+void actChangeModelSelected() {
+    if (g_pedGroupIndex < 0 || g_pedGroupIndex >= kPedGroupCount) g_pedGroupIndex = 0;
+    const PedGroup& grp = kPedGroups[g_pedGroupIndex];
+    if (grp.count <= 0) return;
+    if (g_pedModelIndex < 0 || g_pedModelIndex >= grp.count) g_pedModelIndex = 0;
+    const PedModel& m = grp.models[g_pedModelIndex];
+    changeModelTo(m.key, m.name);
+}
+
+void actBackToOwnCharacter() { backToOwnCharacter(); }
+
+void actRandomModel() {
+    static bool seeded = false;
+    if (!seeded) {
+        std::srand(static_cast<unsigned>(GetTickCount64() & 0xffffffffu));
+        seeded = true;
+    }
+    if (g_pedGroupIndex < 0 || g_pedGroupIndex >= kPedGroupCount) g_pedGroupIndex = 0;
+    const PedGroup& grp = kPedGroups[g_pedGroupIndex];
+    if (grp.count <= 0) return;
+    const int idx = std::rand() % grp.count;
+    g_pedModelIndex = idx;
+    changeModelTo(grp.models[idx].key, grp.models[idx].name);
+}
+
+void actModelByName() {
+    g_textKind = 3;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type a ped model name, then press Enter.");
+}
+
+void changeModelByName(const char* typed) {
+    const std::string name = lowerStr(typed ? typed : "");
+    if (name.empty()) return;
+    const uint64_t key = pu::modelKey(name.c_str());
+    if (!key) {
+        setStatus("That model name is not valid.");
+        return;
+    }
+    changeModelTo(key, name);
+}
+
+void actPlayAsNearestNpc() {
+    const Entity t = nearestPedLocal();
+    if (!game::exists(t)) {
+        setStatus("No one near you. Aim at a person or go closer.");
+        return;
+    }
+    const uint64_t key = callNative<uint64_t>(NC_GET_ENTITY_MODEL, t);
+    const std::string name = modelDisplayName(key);
+    if (!changeModelTo(key, name)) return;
+    Entity ped = game::playerPed();
+    const uint32_t id = outfitSave(t);
+    if (id) {
+        const bool ok = outfitApply(ped, id) != 0;
+        outfitRelease(id);
+        appendLog(ok ? "model: nearest NPC clothes copied" : "model: nearest NPC clothes failed");
+        if (ok) setStatus("You are now that person, with their clothes.");
+    }
+}
+
+void actSaveCurrentModel() {
+    if (g_savedModelSlot < 0 || g_savedModelSlot >= kSavedModelSlotCount) g_savedModelSlot = 0;
+    const Entity cur = game::playerPed();
+    if (!game::exists(cur)) return;
+    const uint64_t key = callNative<uint64_t>(NC_GET_ENTITY_MODEL, cur);
+    if (!key) {
+        setStatus("Could not read the current model.");
+        return;
+    }
+    const std::string name = modelDisplayName(key);
+    g_savedModelKeys[g_savedModelSlot] = key;
+    g_savedModelNames[g_savedModelSlot] = name;
+    saveSettings();
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "Model saved to slot %d: %s.", g_savedModelSlot + 1, name.c_str());
+    setStatus(buf);
+    appendLog(buf);
+}
+
+void actWearSavedModel() {
+    if (g_savedModelSlot < 0 || g_savedModelSlot >= kSavedModelSlotCount) g_savedModelSlot = 0;
+    if (!g_savedModelKeys[g_savedModelSlot]) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Saved model slot %d is empty.", g_savedModelSlot + 1);
+        setStatus(buf);
+        return;
+    }
+    std::string name = g_savedModelNames[g_savedModelSlot];
+    if (name.empty()) name = modelDisplayName(g_savedModelKeys[g_savedModelSlot]);
+    changeModelTo(g_savedModelKeys[g_savedModelSlot], name);
+}
+
+void actSaveOutfitSlot() {
+    if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    const uint32_t id = outfitSave(ped);
+    if (!id) {
+        setStatus("Could not save this outfit.");
+        appendLog("outfit: save failed");
+        return;
+    }
+    if (g_outfitIds[g_outfitSlot]) outfitRelease(g_outfitIds[g_outfitSlot]);
+    g_outfitIds[g_outfitSlot] = id;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Outfit saved to %s.", kOutfitSlotNames[g_outfitSlot]);
+    setStatus(buf);
+    appendLog(buf);
+}
+
+void actWearOutfitSlot() {
+    if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
+    if (!g_outfitIds[g_outfitSlot]) {
+        setStatus("That outfit slot is empty. Save an outfit first.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    const bool ok = outfitApply(ped, g_outfitIds[g_outfitSlot]) != 0;
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "outfit: wear %s ok=%d", kOutfitSlotNames[g_outfitSlot], ok ? 1 : 0);
+    appendLog(dbg);
+    setStatus(ok ? "Outfit put on." : "The game could not put on that outfit.");
+}
+
+void actClearOutfitSlot() {
+    if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
+    if (!g_outfitIds[g_outfitSlot]) {
+        setStatus("That outfit slot is already empty.");
+        return;
+    }
+    outfitRelease(g_outfitIds[g_outfitSlot]);
+    g_outfitIds[g_outfitSlot] = 0;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%s cleared.", kOutfitSlotNames[g_outfitSlot]);
+    setStatus(buf);
+}
+
+void actSaveNearestOutfitToSlot() {
+    const Entity t = nearestPedLocal();
+    if (!game::exists(t)) {
+        setStatus("No one near you. Aim at a person or go closer.");
+        return;
+    }
+    if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
+    const uint32_t id = outfitSave(t);
+    if (!id) {
+        setStatus("Could not save their clothes.");
+        return;
+    }
+    if (g_outfitIds[g_outfitSlot]) outfitRelease(g_outfitIds[g_outfitSlot]);
+    g_outfitIds[g_outfitSlot] = id;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Nearest person's clothes saved to %s.", kOutfitSlotNames[g_outfitSlot]);
+    setStatus(buf);
+    appendLog(buf);
+}
+
+void actWearNearestClothes() {
+    const Entity t = nearestPedLocal();
+    if (!game::exists(t)) {
+        setStatus("No one near you. Aim at a person or go closer.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    const uint32_t id = outfitSave(t);
+    if (!id) {
+        setStatus("Could not copy their clothes.");
+        return;
+    }
+    const bool ok = outfitApply(ped, id) != 0;
+    outfitRelease(id);
+    appendLog(ok ? "look: nearest clothes ok" : "look: nearest clothes failed");
+    setStatus(ok ? "You wear the nearest person's clothes." : "Could not copy their clothes.");
+}
+
+void actWearNearestLook() {
+    const Entity t = nearestPedLocal();
+    if (!game::exists(t)) {
+        setStatus("No one near you. Aim at a person or go closer.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    const bool ok = applyFullLook(t, ped);
+    setStatus(ok ? "You wear the nearest person's full look." : "Could not copy that look.");
+}
+
+void actRestoreOriginalOutfit() {
+    if (!g_haveBackupOutfit) {
+        setStatus("No backup look yet. It is saved when you first change clothes.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    const bool ok = outfitApply(ped, g_backupOutfit) != 0;
+    appendLog(ok ? "outfit: restore original ok" : "outfit: restore original failed");
+    setStatus(ok ? "Your original outfit is back." : "The game could not restore your outfit.");
+}
+
+void actRemoveHeadAccessories() {
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    callNative<void>(NC_KNOCK_OFF_PED_PROP, ped, false, true, true, true);
+    WAIT(0);
+    appendLog("look: knocked off hat, glasses and helmet");
+    setStatus("Hat, glasses and helmet removed.");
+}
+
+void actRefreshWorn() {
+    rebuildWornList();
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Worn pieces: %d.", static_cast<int>(g_worn.size()));
+    setStatus(buf);
+}
+
+void actRemoveWornPiece() {
+    if (g_worn.empty()) rebuildWornList();
+    if (g_worn.empty()) {
+        setStatus("No worn pieces found.");
+        return;
+    }
+    if (g_wornIndex < 0 || g_wornIndex >= static_cast<int>(g_worn.size())) g_wornIndex = 0;
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    const uint32_t item = g_worn[g_wornIndex].item;
+    const bool ok = pedWornRemove(ped, item) != 0;
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "worn: remove %08X ok=%d", item, ok ? 1 : 0);
+    appendLog(dbg);
+    rebuildWornList();
+    setStatus(ok ? "Selected piece taken off." : "The game could not take off that piece.");
+}
+
+void applyClothingSearch(const char* query);
+
+void actListClothing() {
+    if (!ensureClothingCatalog()) return;
+    applyClothingSearch("");
+}
+
+void actSearchClothing() {
+    if (!ensureClothingCatalog()) return;
+    g_textKind = 4;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type part of a clothing name, then press Enter.");
+}
+
+void applyClothingSearch(const char* query) {
+    if (!ensureClothingCatalog()) return;
+    const std::string q = foldText(query ? query : "");
+    g_clothIndex = 0;
+    g_clothResults.clear();
+    g_clothLabels.clear();
+    g_clothPtrs.clear();
+    g_clothQuery = q;
+    if (g_clothCatIndex < 0 || g_clothCatIndex >= kWardrobeCatCount) g_clothCatIndex = 0;
+    if (g_clothGenderIndex < 0 || g_clothGenderIndex >= kGenderCount) g_clothGenderIndex = 0;
+    int total = 0;
+    for (const CatItem& ci : g_catalog) {
+        if (g_clothCatIndex > 0 && ci.category != g_clothCatIndex) continue;
+        if (g_clothGenderIndex > 0 && ci.gender != 0 && ci.gender != g_clothGenderIndex) continue;
+        if (!q.empty() && foldText(ci.name + " " + ci.id).find(q) == std::string::npos) continue;
+        ++total;
+        if (g_clothResults.size() >= 120) continue;
+        g_clothResults.push_back(ci);
+        std::string label = shortLabel(ci.name, 34);
+        if (ci.gender == 1) label += " [M]";
+        else if (ci.gender == 2) label += " [W]";
+        g_clothLabels.push_back(label);
+    }
+    rebuildClothPtrs();
+    char buf[128];
+    if (total == 0) {
+        setStatus(q.empty() ? "No clothes in that category and gender." : "No clothes found with that name. Try another word.");
+    } else {
+        std::snprintf(buf, sizeof(buf), "Clothing matches: %d%s", total, total > 120 ? " (first 120; refine search)" : "");
+        setStatus(buf);
+    }
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "catalog: clothing '%s' cat=%d gender=%d -> %d", q.c_str(), g_clothCatIndex,
+                  g_clothGenderIndex, total);
+    appendLog(dbg);
+}
+
+void actWearClothResult() {
+    if (g_clothIndex < 0 || g_clothIndex >= static_cast<int>(g_clothResults.size())) {
+        setStatus("Search clothing by name first.");
+        return;
+    }
+    wearCatalogItem(g_clothResults[g_clothIndex], "clothing");
+}
+
+void buildHairList(const std::string& query) {
+    if (!ensureClothingCatalog()) return;
+    g_hairIndex = 0;
+    g_hairList.clear();
+    g_hairLabels.clear();
+    g_hairPtrs.clear();
+    g_hairQuery = query;
+    g_hairListed = true;
+    if (g_hairGenderIndex < 0 || g_hairGenderIndex >= kGenderCount) g_hairGenderIndex = 0;
+    if (g_hairCatIndex <= 0) g_hairCatIndex = 32;
+    int total = 0;
+    for (const CatItem& ci : g_catalog) {
+        if (ci.category != g_hairCatIndex) continue;
+        if (g_hairGenderIndex > 0 && ci.gender != 0 && ci.gender != g_hairGenderIndex) continue;
+        if (!query.empty() && foldText(ci.name).find(query) == std::string::npos) continue;
+        ++total;
+        g_hairList.push_back(ci);
+        std::string label = shortLabel(ci.name, 34);
+        if (ci.gender == 1) label += " [M]";
+        else if (ci.gender == 2) label += " [W]";
+        g_hairLabels.push_back(label);
+    }
+    rebuildHairPtrs();
+    char buf[128];
+    if (total == 0) {
+        if (query.empty()) setStatus("No hair styles for that gender. Try Gender: All.");
+        else setStatus("No hair styles found with that name. Try another word.");
+    } else {
+        std::snprintf(buf, sizeof(buf), "Hair styles: %d.", total);
+        setStatus(buf);
+    }
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "catalog: hair '%s' gender=%d -> %d", query.c_str(), g_hairGenderIndex, total);
+    appendLog(dbg);
+}
+
+void actListHair() { buildHairList(""); }
+
+void actSearchHair() {
+    if (!ensureClothingCatalog()) return;
+    g_textKind = 5;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type part of a hair style name, then press Enter.");
+}
+
+void applyHairSearch(const char* query) { buildHairList(foldText(query ? query : "")); }
+
+void removeHairPieces(Entity ped) {
+    static const uint32_t kHairCats[] = {0x864B03AEu, 0x7C3689DCu, 0xDCEE8C18u, 0x38B84C7Du, 0xCDECC238u, 0x3C31D8BFu};
+    const bool ok = pedWornRemoveCategories(ped, kHairCats, static_cast<int>(sizeof(kHairCats) / sizeof(kHairCats[0]))) != 0;
+    appendLog(ok ? "hair: old hair removed" : "hair: no hair pieces removed");
+}
+
+void actWearHairResult() {
+    if (g_hairIndex < 0 || g_hairIndex >= static_cast<int>(g_hairList.size())) {
+        setStatus("List or search hair styles first.");
+        return;
+    }
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    removeHairPieces(ped);
+    WAIT(0);
+    wearCatalogItem(g_hairList[g_hairIndex], "hair");
+}
+
+void actRemoveHair() {
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    removeHairPieces(ped);
+    WAIT(0);
+    setStatus("Hair removed. Use Restore Original Outfit to undo.");
+}
+
+void actRefreshBody() {
+    rebuildBodyList();
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Body controls: %d.", static_cast<int>(g_body.size()));
+    setStatus(buf);
+}
+
+void bodyAdjust(float delta, bool reset) {
+    if (g_body.empty()) rebuildBodyList();
+    if (g_body.empty()) {
+        setStatus("No body controls found.");
+        return;
+    }
+    if (g_bodyIndex < 0 || g_bodyIndex >= static_cast<int>(g_body.size())) g_bodyIndex = 0;
+    const uint32_t id = g_body[g_bodyIndex].id;
+    float v = reset ? 0.0f : g_body[g_bodyIndex].value + delta;
+    if (v < -10.0f) v = -10.0f;
+    if (v > 10.0f) v = 10.0f;
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    const bool ok = pedBodySet(ped, id, v) != 0;
+    rebuildBodyList();
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "body: set %.8X = %.2f ok=%d", id, v, ok ? 1 : 0);
+    appendLog(dbg);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Body %.8X = %.2f%s", id, v, ok ? "" : " (not set)");
+    setStatus(buf);
+}
+
+void actBodyPlus() { bodyAdjust(0.25f, false); }
+void actBodyMinus() { bodyAdjust(-0.25f, false); }
+void actBodyReset() { bodyAdjust(0.0f, true); }
+
+void actBodyRestoreAll() {
+    if (g_body.empty()) {
+        setStatus("Refresh body controls first.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    int changed = 0;
+    for (const BodyEntry& e : g_body) {
+        if (e.value != e.start && pedBodySet(ped, e.id, e.start)) ++changed;
+    }
+    rebuildBodyList();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Body controls restored (%d changed).", changed);
+    appendLog(buf);
+    setStatus(buf);
 }
 
 // ---- Actions --------------------------------------------------------------
@@ -1805,6 +2915,78 @@ void buildMenu() {
     }
     g_menu.push_back(player);
 
+    MenuCategory custom;
+    custom.name = "CUSTOMIZATION";
+    {
+        MenuPage page;
+        page.name = "MODEL";
+        page.items.push_back(MenuItem::makeDynamicChoice("Ped Group", &g_pedGroupIndex, pedGroupOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Model", &g_pedModelIndex, pedModelOptions));
+        page.items.push_back(MenuItem::makeAction("Change to Selected Model", actChangeModelSelected));
+        page.items.push_back(MenuItem::makeAction("Back to My Character", actBackToOwnCharacter));
+        page.items.push_back(MenuItem::makeAction("Random Model (This Group)", actRandomModel));
+        page.items.push_back(MenuItem::makeAction("Model by Name...", actModelByName));
+        page.items.push_back(MenuItem::makeAction("Play as Nearest NPC", actPlayAsNearestNpc));
+        page.items.push_back(MenuItem::makeChoice("Saved Model Slot", &g_savedModelSlot, kSavedSlotNames, kSavedModelSlotCount));
+        page.items.push_back(MenuItem::makeAction("Save Current Model to Slot", actSaveCurrentModel));
+        page.items.push_back(MenuItem::makeAction("Wear Model from Slot", actWearSavedModel));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "WARDROBE";
+        page.items.push_back(MenuItem::makeChoice("Outfit Slot", &g_outfitSlot, kOutfitSlotNames, kOutfitSlotCount));
+        page.items.push_back(MenuItem::makeAction("Save Current Outfit to Slot", actSaveOutfitSlot));
+        page.items.push_back(MenuItem::makeAction("Wear Outfit from Slot", actWearOutfitSlot));
+        page.items.push_back(MenuItem::makeAction("Clear Outfit Slot", actClearOutfitSlot));
+        page.items.push_back(MenuItem::makeAction("Save Nearest Clothes to Slot", actSaveNearestOutfitToSlot));
+        page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Clothes", actWearNearestClothes));
+        page.items.push_back(MenuItem::makeAction("Restore Original Outfit", actRestoreOriginalOutfit));
+        page.items.push_back(MenuItem::makeAction("Remove Hat, Glasses, Helmet", actRemoveHeadAccessories));
+        page.items.push_back(MenuItem::makeAction("Refresh Worn Pieces", actRefreshWorn));
+        page.items.push_back(MenuItem::makeDynamicChoice("Worn Piece", &g_wornIndex, wornOptions));
+        page.items.push_back(MenuItem::makeAction("Take Off Selected Worn Piece", actRemoveWornPiece));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "CLOTHING";
+        page.items.push_back(MenuItem::makeChoice("Clothing Category", &g_clothCatIndex, kWardrobeCats, kWardrobeCatCount));
+        page.items.push_back(MenuItem::makeChoice("Clothing Gender", &g_clothGenderIndex, kGenderNames, kGenderCount));
+        page.items.push_back(MenuItem::makeAction("List Clothing in Category", actListClothing));
+        page.items.push_back(MenuItem::makeAction("Search Clothing by Name...", actSearchClothing));
+        page.items.push_back(MenuItem::makeDynamicChoice("Clothing Match", &g_clothIndex, clothOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected Clothing", actWearClothResult));
+        page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Clothes", actWearNearestClothes));
+        page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Full Look", actWearNearestLook));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "HAIR";
+        page.items.push_back(MenuItem::makeChoice("Hair Gender", &g_hairGenderIndex, kGenderNames, kGenderCount));
+        page.items.push_back(MenuItem::makeAction("List All Hair Styles", actListHair));
+        page.items.push_back(MenuItem::makeAction("Search Hair by Name...", actSearchHair));
+        page.items.push_back(MenuItem::makeDynamicChoice("Hair Style", &g_hairIndex, hairOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected Hair Style", actWearHairResult));
+        page.items.push_back(MenuItem::makeAction("Remove Hair (Bald)", actRemoveHair));
+        page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Hair (Full Look)", actWearNearestLook));
+        page.items.push_back(MenuItem::makeAction("Restore Original Outfit", actRestoreOriginalOutfit));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "BODY";
+        page.items.push_back(MenuItem::makeAction("Refresh Body Controls", actRefreshBody));
+        page.items.push_back(MenuItem::makeDynamicChoice("Body Control", &g_bodyIndex, bodyOptions));
+        page.items.push_back(MenuItem::makeAction("Increase Selected (+0.25)", actBodyPlus));
+        page.items.push_back(MenuItem::makeAction("Decrease Selected (-0.25)", actBodyMinus));
+        page.items.push_back(MenuItem::makeAction("Reset Selected to 0", actBodyReset));
+        page.items.push_back(MenuItem::makeAction("Restore All Body Controls", actBodyRestoreAll));
+        custom.pages.push_back(page);
+    }
+    g_menu.push_back(custom);
+
     MenuCategory combat;
     combat.name = "WEAPON & COMBAT";
     combat.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
@@ -2432,6 +3614,99 @@ void onToggleChanged(const MenuItem& it, bool on) {
 }
 
 void onChoiceChanged(const MenuItem& it) {
+    if (it.choice == &g_pedGroupIndex) {
+        if (g_pedGroupIndex < 0 || g_pedGroupIndex >= kPedGroupCount) g_pedGroupIndex = 0;
+        g_pedModelIndex = 0;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Ped group: %s (%d).", kPedGroups[g_pedGroupIndex].title,
+                      kPedGroups[g_pedGroupIndex].count);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_pedModelIndex) {
+        const PedGroup& grp = kPedGroups[g_pedGroupIndex];
+        if (g_pedModelIndex < 0 || g_pedModelIndex >= grp.count) g_pedModelIndex = 0;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Selected model: %s.", grp.models[g_pedModelIndex].name);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_outfitSlot) {
+        if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Outfit slot: %s.", kOutfitSlotNames[g_outfitSlot]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_savedModelSlot) {
+        if (g_savedModelSlot < 0 || g_savedModelSlot >= kSavedModelSlotCount) g_savedModelSlot = 0;
+        char buf[96];
+        if (g_savedModelKeys[g_savedModelSlot])
+            std::snprintf(buf, sizeof(buf), "Saved model slot: %s.",
+                          g_savedModelNames[g_savedModelSlot].empty() ? "saved" : g_savedModelNames[g_savedModelSlot].c_str());
+        else
+            std::snprintf(buf, sizeof(buf), "Saved model slot %d is empty.", g_savedModelSlot + 1);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_wornIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Worn piece %d of %d.", g_wornIndex + 1, static_cast<int>(g_worn.size()));
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_bodyIndex) {
+        if (!g_body.empty()) {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Body control %.8X = %.2f.", g_body[g_bodyIndex].id, g_body[g_bodyIndex].value);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_clothCatIndex) {
+        if (g_clothCatIndex < 0 || g_clothCatIndex >= kWardrobeCatCount) g_clothCatIndex = 0;
+        if (!g_clothQuery.empty() || !g_clothResults.empty()) {
+            if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
+        } else {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "Clothing category: %s.", kWardrobeCats[g_clothCatIndex]);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_clothGenderIndex) {
+        if (g_clothGenderIndex < 0 || g_clothGenderIndex >= kGenderCount) g_clothGenderIndex = 0;
+        if (!g_clothQuery.empty() || !g_clothResults.empty()) {
+            if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
+        } else {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Clothing gender: %s.", kGenderNames[g_clothGenderIndex]);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_hairGenderIndex) {
+        if (g_hairGenderIndex < 0 || g_hairGenderIndex >= kGenderCount) g_hairGenderIndex = 0;
+        if (g_hairListed && ensureClothingCatalog()) {
+            buildHairList(g_hairQuery);
+        } else {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Hair gender: %s.", kGenderNames[g_hairGenderIndex]);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_clothIndex || it.choice == &g_hairIndex) {
+        const char* label = "";
+        if (it.choice == &g_clothIndex && g_clothIndex >= 0 && g_clothIndex < static_cast<int>(g_clothLabels.size()))
+            label = g_clothLabels[g_clothIndex].c_str();
+        if (it.choice == &g_hairIndex && g_hairIndex >= 0 && g_hairIndex < static_cast<int>(g_hairLabels.size()))
+            label = g_hairLabels[g_hairIndex].c_str();
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Selected: %s.", label);
+        setStatus(buf);
+        return;
+    }
     if (it.choice == &g_weatherIndex) {
         const char* name = kWeatherNames[g_weatherIndex];
         game::setWeather(name);
@@ -2661,6 +3936,26 @@ void useItem(MenuItem& it, int adjust) {
         if (!it.choice) return;
         const int oc = it.optionCountNow();
         if (oc <= 0) return;
+        if (adjust == 0 && it.choice == &g_pedModelIndex) {
+            actChangeModelSelected();  // Enter / A changes to the shown model
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_savedModelSlot) {
+            actWearSavedModel();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_outfitSlot) {
+            actWearOutfitSlot();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_clothIndex) {
+            actWearClothResult();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_hairIndex) {
+            actWearHairResult();
+            return;
+        }
         if (adjust == 0 && it.choice == &g_vehicleIndex) {
             actSpawn();  // Enter / A on Car spawns the shown car
             return;
@@ -2719,6 +4014,12 @@ void processKeys() {
                     std::snprintf(typed, sizeof(typed), "%s", g_textBuf);
                     if (g_textKind == 2)
                         applyCarSearch(typed);
+                    else if (g_textKind == 3)
+                        changeModelByName(typed);
+                    else if (g_textKind == 4)
+                        applyClothingSearch(typed);
+                    else if (g_textKind == 5)
+                        applyHairSearch(typed);
                     else
                         spawnModelNow(typed, typed);
                 }
@@ -2728,7 +4029,7 @@ void processKeys() {
             if (vk >= 'A' && vk <= 'Z') c = static_cast<char>(vk - 'A' + 'a');
             else if (vk >= '0' && vk <= '9') c = static_cast<char>(vk);
             else if (vk == '_') c = '_';
-            else if (vk == VK_SPACE && g_textKind == 2) c = ' ';
+            else if (vk == VK_SPACE && (g_textKind == 2 || g_textKind == 4 || g_textKind == 5)) c = ' ';
             if (c && g_textLen < 47) {
                 g_textBuf[g_textLen++] = c;
                 g_textBuf[g_textLen] = '\0';
@@ -2838,6 +4139,7 @@ void processKeys() {
 
 // ---- Per-frame game state -------------------------------------------------
 void tickApply() {
+    modelGuardTick();
     Entity ped = game::playerPed();
     if (!game::exists(ped)) {
         g_lastPed = {};

@@ -1,3 +1,3 @@
-// Project Unknown - menu version. Keep this in step with the GitHub release tag.
+// Project Unknown - version string shown in the menu footer and the update check.
 #pragma once
-#define PU_VERSION "0.9.46"
+#define PU_VERSION "0.9.47"
