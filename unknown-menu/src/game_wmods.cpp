@@ -509,7 +509,7 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
     return n;
 }
 
-bool readGun(Entity ped, uint32_t weapon, Gun* g, std::string* why = nullptr) {
+bool readGunAt(Entity ped, uint32_t weapon, int forceCopy, Gun* g, std::string* why = nullptr) {
     *g = Gun{};
     g->weapon = weapon;
     g->inv = vh::invoke<int>(kInvFromPed, ped);
@@ -534,6 +534,7 @@ bool readGun(Entity ped, uint32_t weapon, Gun* g, std::string* why = nullptr) {
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
         if (lockerSlot(copies[i].slot)) pick = i;
     if (pick < 0) pick = 0;
+    if (forceCopy >= 0 && forceCopy < n && forceCopy < 64) pick = forceCopy;
     std::memcpy(g->guid, copies[pick].g, 16);
     g->slot = copies[pick].slot;
     g->copies = n;
@@ -578,6 +579,10 @@ bool readGun(Entity ped, uint32_t weapon, Gun* g, std::string* why = nullptr) {
         }
     }
     return true;
+}
+
+bool readGun(Entity ped, uint32_t weapon, Gun* g, std::string* why = nullptr) {
+    return readGunAt(ped, weapon, -1, g, why);
 }
 
 const WmWeapon* findWeapon(uint32_t weapon) {
@@ -721,30 +726,62 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
     if (!onGun && slot) {
         SlotOwner offers[16];
         const int n = slotOwners(ped, part, slot, offers, 16);
-        const Part* pick = nullptr;
+        int pickIdx = -1;
         int64_t pickFits = -1;
         for (int i = 0; i < n; ++i)
-            for (const Part& q : g.parts)
-                if (q.guid[0] == offers[i].guid[0] && q.guid[1] == offers[i].guid[1] && offers[i].fits > pickFits) {
-                    pick = &q;
+            for (size_t k = 0; k < g.parts.size(); ++k)
+                if (g.parts[k].guid[0] == offers[i].guid[0] && g.parts[k].guid[1] == offers[i].guid[1] &&
+                    offers[i].fits > pickFits) {
+                    pickIdx = static_cast<int>(k);
                     pickFits = offers[i].fits;
                 }
-        if (pick) {
-            owner[0] = pick->guid[0];
-            owner[1] = pick->guid[1];
-            base = pick;
+        if (pickIdx >= 0) {
+            owner[0] = g.parts[pickIdx].guid[0];
+            owner[1] = g.parts[pickIdx].guid[1];
+            base = &g.parts[pickIdx];
         } else if (n > 0) {
-            // The game offers the slot on an owner this gun does not list: the log says which, for a report.
+            // The offered slot is not on the gun copy read first: try the other copies of this gun.
+            for (int c = 0; c < g.copies && c < 16 && pickIdx < 0; ++c) {
+                if (c == g.copy) continue;
+                Gun alt;
+                if (!readGunAt(ped, weapon, c, &alt, nullptr)) continue;
+                int64_t fits = -1;
+                for (int i = 0; i < n; ++i)
+                    for (size_t k = 0; k < alt.parts.size(); ++k)
+                        if (alt.parts[k].guid[0] == offers[i].guid[0] && alt.parts[k].guid[1] == offers[i].guid[1] &&
+                            offers[i].fits > fits) {
+                            pickIdx = static_cast<int>(k);
+                            fits = offers[i].fits;
+                        }
+                if (pickIdx >= 0) {
+                    g = alt;
+                    owner[0] = g.parts[pickIdx].guid[0];
+                    owner[1] = g.parts[pickIdx].guid[1];
+                    base = &g.parts[pickIdx];
+                    char line[200];
+                    std::snprintf(line, sizeof(line), "wmods: slot %08X is on copy %d of gun %08X; using it", slot, c, weapon);
+                    logText(line);
+                }
+            }
+        }
+        if (pickIdx < 0 && n > 0) {
+            // Book under the owner the game itself offered for this part & slot.
+            int best = 0;
+            for (int i = 1; i < n; ++i)
+                if (offers[i].fits > offers[best].fits) best = i;
+            owner[0] = swapWords(offers[best].guid[0]);
+            owner[1] = swapWords(offers[best].guid[1]);
+            base = nullptr;
             char line[420];
-            std::snprintf(line, sizeof(line), "wmods: %08X slot %08X: no offered owner is on gun %016llX%016llX (want part %08X)",
-                          part, slot, static_cast<unsigned long long>(g.guid[0]),
-                          static_cast<unsigned long long>(g.guid[1]), base ? base->item : 0);
+            std::snprintf(line, sizeof(line),
+                          "wmods: %08X slot %08X: offered owner %016llX%016llX is not on gun %016llX%016llX; booking there", part,
+                          slot, static_cast<unsigned long long>(owner[0]), static_cast<unsigned long long>(owner[1]),
+                          static_cast<unsigned long long>(g.guid[0]), static_cast<unsigned long long>(g.guid[1]));
             logText(line);
-            for (int i = 0; i < n; ++i) {
+            for (const Part& q : g.parts) {
                 char b[160];
-                std::snprintf(b, sizeof(b), "wmods:   offered %016llX%016llX type %08X fits %lld",
-                              static_cast<unsigned long long>(offers[i].guid[0]), static_cast<unsigned long long>(offers[i].guid[1]),
-                              offers[i].slot, static_cast<long long>(offers[i].fits));
+                std::snprintf(b, sizeof(b), "wmods:   tree %08X slot %08X depth %d guid %016llX%016llX", q.item, q.slot, q.depth,
+                              static_cast<unsigned long long>(q.guid[0]), static_cast<unsigned long long>(q.guid[1]));
                 logText(b);
             }
         }

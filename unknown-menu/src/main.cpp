@@ -28,6 +28,7 @@
 #include "weapon_data.inc"
 #include "vehicle_paint_data.inc"
 #include "wmods.h"
+#include "body_shape.h"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -1806,10 +1807,10 @@ bool bodyApplySlider(Entity ped, int i, float v) {
     const BodySliderDef& d = kBodySliders[i];
     bool ok = true;
     if (d.less) {
-        if (d.more) ok = pedBodySet(ped, d.more, v > 0.0f ? v : 0.0f) != 0 && ok;
-        ok = pedBodySet(ped, d.less, v < 0.0f ? -v : 0.0f) != 0 && ok;
+        if (d.more) ok = bodymod::setControl(ped, d.more, v > 0.0f ? v : 0.0f) && ok;
+        ok = bodymod::setControl(ped, d.less, v < 0.0f ? -v : 0.0f) && ok;
     } else if (d.more) {
-        ok = pedBodySet(ped, d.more, v) != 0 && ok;
+        ok = bodymod::setControl(ped, d.more, v) && ok;
     }
     return ok;
 }
@@ -2319,8 +2320,9 @@ void bodyAdjust(float delta, bool reset) {
     updateBodyLabels();
     saveSettings();
     const BodySliderDef& d = kBodySliders[i];
-    char dbg[160];
-    std::snprintf(dbg, sizeof(dbg), "body: %s more=%08X less=%08X = %.2f ok=%d", d.label, d.more, d.less, v, ok ? 1 : 0);
+    char dbg[200];
+    std::snprintf(dbg, sizeof(dbg), "body: %s more=%08X less=%08X = %.2f ok=%d controls=%d", d.label, d.more, d.less, v,
+                  ok ? 1 : 0, bodymod::controlCount(ped));
     appendLog(dbg);
     char buf[96];
     std::snprintf(buf, sizeof(buf), "%s: %+.2f%s", d.label, v, ok ? "" : " (not set)");
@@ -6124,6 +6126,15 @@ void tickApply() {
     }
     static ULONGLONG nextSlowTick = 0;
     const ULONGLONG now = GetTickCount64();
+    {  // body sliders held every frame: the game puts its own body values back
+        bool anyBody = false;
+        for (int i = 0; i < kBodySliderCount; ++i)
+            if (g_bodySet[i] && g_bodyVal[i] != 0.0f) anyBody = true;
+        if (anyBody) {
+            for (int i = 0; i < kBodySliderCount; ++i)
+                if (g_bodySet[i] && g_bodyVal[i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[i]);
+        }
+    }
     if (g_sirenTraffic) {
         Entity cur = game::exists(tuneVeh) ? tuneVeh : Entity{};
         if (g_trafficVeh.valid() && g_trafficVeh != cur) sirenTrafficRelease();
@@ -6173,15 +6184,6 @@ void tickApply() {
         if (g_autoRepair && game::vehicleDamaged()) game::repairVehicle();
         if (g_alwaysClean) game::cleanVehicle();
         if (g_focus) game::refillFocus();
-        {
-            bool anyBody = false;
-            for (int i = 0; i < kBodySliderCount; ++i)
-                if (g_bodySet[i]) anyBody = true;
-            if (anyBody) {
-                for (int i = 0; i < kBodySliderCount; ++i)
-                    if (g_bodySet[i]) bodyApplySlider(ped, i, g_bodyVal[i]);
-            }
-        }
         if (g_noRecoil) recoilApply(ped);
         if (g_explosiveAmmo) game::setExplosiveAmmo(true);
         if (g_fireAmmo) game::setFireAmmo(true);

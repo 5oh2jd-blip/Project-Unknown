@@ -468,3 +468,7 @@ helper scripts for this game build.
 ## Version 0.9.59 (weapon customization: add request fallback)
 - Weapon customization now falls back to the game's add request with the owner and slot named when the slot search offers no slot of the gun's base part. Before this, that booking failed with "no slot for this part".
 - Weapon customization now writes each offered slot (owner, type, room) to menu.log, so a failed booking says why.
+## Version 0.9.60 (body sliders through the game's setter; weapon slot owner from the game)
+- BODY sliders now write the game's own body values directly (the same route the old menu used). The installed ViceHook's body setter returned false on this game, so the sliders did nothing before.
+- BODY sliders are held every frame, so values the game resets stay set.
+- Weapon customization now uses the slot owner the game's slot search offers when that owner is not on the gun copy read first: it tries the other copies of the gun, then books the part under the offered owner.
