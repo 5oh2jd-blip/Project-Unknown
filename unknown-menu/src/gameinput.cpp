@@ -294,7 +294,7 @@ void tick(bool menuOpen) {
             for (StubData* s : g_stubs) {
                 s->until = until;
                 s->zeroUntil = until;
-                s->zeroRUntil = until;
+                s->zeroRUntil = 0;  // right stick stays open so the camera can turn
             }
         }
         g_blocking = true;

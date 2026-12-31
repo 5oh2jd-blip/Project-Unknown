@@ -1,4 +1,4 @@
-// Project Unknown - import hooks for keyboard and mouse blocking.
+// Project Unknown - import hooks for keyboard and mouse button blocking. Mouse movement stays for the camera.
 #include "input_block.h"
 
 #include <windows.h>
@@ -58,11 +58,10 @@ UINT WINAPI hookRaw(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT headerS
         kb->Flags |= RI_KEY_BREAK;
     } else if (hdr->dwType == RIM_TYPEMOUSE) {
         auto* ms = reinterpret_cast<RAWMOUSE*>(reinterpret_cast<BYTE*>(data) + (headerSize ? headerSize : sizeof(RAWINPUTHEADER)));
+        // Keep mouse movement so the camera can turn. Block clicks and the wheel.
         ms->usButtonFlags = 0;
         ms->usButtonData = 0;
         ms->ulRawButtons = 0;
-        ms->lLastX = 0;
-        ms->lLastY = 0;
     }
     return r;
 }

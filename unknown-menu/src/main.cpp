@@ -6254,14 +6254,15 @@ void scriptMain() {
             setStatus(updateMsg);
             ui::notice(updateMsg, 9.0f);
         }
-        // Keep the game from reading keyboard, pad navigation and mouse while open.
+        // Keep the game from reading keys, pad buttons and mouse clicks while open. Camera look stays open.
         const bool uiOpen = g_state.open;
         inblock::tick(uiOpen);
         gi::tick(uiOpen);
         if (uiOpen) {
             blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV | VH_BLOCK_MOUSE);
-            holdGamePad(g_module, "Project Unknown", 0xFFFFu | VH_PADMASK_LT | VH_PADMASK_RT | VH_PADMASK_LEFT_STICK |
-                                                                   VH_PADMASK_RIGHT_STICK);
+            // Right stick stays open so the camera can turn.
+            holdGamePad(g_module, "Project Unknown",
+                        0xFFFFu | VH_PADMASK_LT | VH_PADMASK_RT | VH_PADMASK_LEFT_STICK);
         }
         const float age = static_cast<float>(GetTickCount64() - g_statusTick) / 1000.0f;
         ui::draw(g_menu, g_state, g_status, age, g_showSpeedo, g_speedMps, g_speedUnitIndex);

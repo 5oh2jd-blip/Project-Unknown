@@ -457,3 +457,6 @@ helper scripts for this game build.
 - VEHICLE has one new MODS page. It holds the vehicle upgrade rows only: Area (Paint, Performance, Body & Wraps, Wheels & Tires, Interior, Lights & Plates, Extra & Search), Type, Colour Group, Part, Part Page, Apply Selected, Remove from Type, Search Type Part by Name, Show All Type Parts, Search Any Part by Name, Any Part Result and Apply Any Part Result.
 - The old MODS page (Mod Type and Type Page) is gone.
 - The split upgrade pages (PAINT & COLOURS, PERFORMANCE, BODY & WRAPS, WHEELS & TIRES, INTERIOR, LIGHTS & PLATES, EXTRA & SEARCH) are gone.
+## Version 0.9.57 (camera moves with the menu open)
+- While the menu is open, the camera can move. Mouse movement turns the camera. The right pad stick turns the camera.
+- Keys, pad buttons, the left pad stick, triggers, mouse clicks and the mouse wheel are still blocked.
