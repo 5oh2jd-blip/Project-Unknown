@@ -356,3 +356,15 @@ helper scripts for this game build.
 - Traffic Density and Pedestrians now have an x3 choice. Traffic above x1 now raises the game's traffic cap, so x1.5, x2 and x3 really give more cars.
 - All new toggles are saved in settings.ini.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.46 (powers fix and movement extras)
+- Fixed: Air Glide, Velocity Dash, Explosive Punch, Gravity Well and Noclip now use the camera direction in radians, which is what this game returns. Before, the aim direction was wrong, so a gravity well could land away from the crosshair and a dash could push the wrong way.
+- Fixed: Velocity Dash now turns ragdoll off for the dash, like the working VISE example, so the game keeps the dash speed.
+- Fixed: Air Glide keeps the fall speed at 2.2 m/s and adds forward speed along the camera.
+- Fixed: Zero Gravity now also sets ped gravity off, and logs on, off and the Space float up.
+- Fixed: Gravity Well reports in the log when the game refuses to make a well.
+- New Player > POWERS action: Sky Leap launches you straight up about 25 m on foot.
+- New Teleport actions: Teleport to Aim Point (40 m ahead of the camera, snapped to the ground when possible), Move Up 25 m, Save Position 2 and Go to Position 2.
+- New World action: Delete All Trains removes the trains on the map.
+- The second saved position is saved in settings.ini.
+- Screen Effect options are unchanged in this version.

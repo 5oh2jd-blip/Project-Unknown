@@ -1427,12 +1427,11 @@ constexpr uint64_t N_IS_POINT_ON_ROAD = 0x03AC94F6EDA40B54ULL;
 constexpr uint64_t N_FIND_CLOSEST_NAVMESH = 0x46B2A15AF2D22DCFULL;
 constexpr uint64_t N_PLACE_ENTITY_ON_GROUND = 0x6188D2D66A786EC4ULL;
 
-// Camera forward vector (x, y, z). GET_GAMEPLAY_CAM_ROT returns degrees here,
-// the same values noclip movement and Move Forward use.
+// Camera forward vector (x, y, z). In this game GET_GAMEPLAY_CAM_ROT(2)
+// returns the angles in radians, so use them as they are.
 Vector3 camForward() {
     const Vector3 r = camRot();
-    constexpr float kDeg = 0.01745329252f;
-    const float rx = r.x * kDeg, rz = r.z * kDeg;
+    const float rx = r.x, rz = r.z;
     const float cp = std::cos(rx);
     Vector3 f{};
     f.x = -std::sin(rz) * cp;
@@ -1468,19 +1467,29 @@ void explosivePunchTick(Entity ped, bool on, float dt) {
 
 void airGlideTick(Entity ped, bool on, float dt) {
     (void)dt;
-    if (!on || !exists(ped)) return;
-    if (!keyIsDown(VK_SPACE)) return;
-    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) return;
-    const bool air = callNative<bool>(N_IS_ENTITY_IN_AIR, ped) ||
-                     (nativeExists(N_IS_PED_FALLING) && callNative<bool>(N_IS_PED_FALLING, ped));
-    if (!air) return;
-    Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
-    if (v.z >= -2.2f) return;
+    static bool s_logged = false;
+    const bool active = on && exists(ped) && keyIsDown(VK_SPACE) && callNative<bool>(N_IS_PED_ON_FOOT, ped) &&
+                        (callNative<bool>(N_IS_ENTITY_IN_AIR, ped) ||
+                         (nativeExists(N_IS_PED_FALLING) && callNative<bool>(N_IS_PED_FALLING, ped)));
+    if (!active) {
+        s_logged = false;
+        return;
+    }
+    const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+    if (v.z >= -2.2f) {
+        s_logged = false;
+        return;
+    }
     const Vector3 f = camForward();
-    v.x = v.x * 0.85f + f.x * 11.0f * 0.15f;
-    v.y = v.y * 0.85f + f.y * 11.0f * 0.15f;
-    v.z = -2.2f;
-    callNative<void>(N_SET_ENTITY_VELOCITY, ped, v);
+    Vector3 nv{};
+    nv.x = v.x * 0.85f + f.x * 11.0f * 0.15f;
+    nv.y = v.y * 0.85f + f.y * 11.0f * 0.15f;
+    nv.z = -2.2f;
+    callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+    if (!s_logged) {
+        s_logged = true;
+        logGame("glide: start");
+    }
 }
 
 bool velocityDash(Entity ped) {
@@ -1493,6 +1502,8 @@ bool velocityDash(Entity ped) {
     float vz = f.z * 36.0f + 2.5f;
     if (vz < -18.0f) vz = -18.0f;
     if (vz > 26.0f) vz = 26.0f;
+    // The working VISE example turns ragdoll off first, or the game drops the velocity.
+    callNative<void>(N_SET_PED_CAN_RAGDOLL, ped, false);
     const Vector3 v{f.x * 36.0f, f.y * 36.0f, vz, 0.0f};
     callNative<void>(N_SET_ENTITY_VELOCITY, ped, v);
     s_next = now + 750;
@@ -1649,37 +1660,46 @@ constexpr uint64_t N_DELETE_GRAVITY_WELL = 0xB43F5E0F3C2A7E5CULL;
 constexpr uint64_t N_SET_WEATHER_FROZEN = 0x247EEB5028B53208ULL;
 constexpr uint64_t N_INSTANTLY_FILL_PED_POP = 0xF06B837EB8A6338CULL;
 constexpr uint64_t N_INSTANTLY_FILL_VEH_POP = 0xCFD94ED0E00FF24BULL;
+constexpr uint64_t N_SET_PED_GRAVITY = 0x495269F5600BB849ULL;
 
 void zeroGravityTick(Entity ped, bool on, float dt) {
     if (!exists(ped)) return;
     Entity veh = playerVehicle();
     static Entity s_ped{}, s_veh{};
     static bool s_active = false;
+    static bool s_thrustLogged = false;
+    auto pedGravity = [](Entity p, bool has) {
+        if (!exists(p)) return;
+        if (nativeExists(N_SET_ENTITY_HAS_GRAVITY)) callNative<void>(N_SET_ENTITY_HAS_GRAVITY, p, has);
+        if (nativeExists(N_SET_PED_GRAVITY)) callNative<void>(N_SET_PED_GRAVITY, p, has);
+    };
     if (!on) {
         if (s_active) {
-            if (exists(s_ped) && nativeExists(N_SET_ENTITY_HAS_GRAVITY))
-                callNative<void>(N_SET_ENTITY_HAS_GRAVITY, s_ped, true);
+            pedGravity(s_ped, true);
             if (exists(s_veh) && nativeExists(N_SET_VEHICLE_GRAVITY))
                 callNative<void>(N_SET_VEHICLE_GRAVITY, s_veh, true);
-            if (ped != s_ped && nativeExists(N_SET_ENTITY_HAS_GRAVITY))
-                callNative<void>(N_SET_ENTITY_HAS_GRAVITY, ped, true);
+            if (ped != s_ped) pedGravity(ped, true);
             if (exists(veh) && veh != s_veh && nativeExists(N_SET_VEHICLE_GRAVITY))
                 callNative<void>(N_SET_VEHICLE_GRAVITY, veh, true);
+            logGame("zerog: off");
         }
         s_active = false;
+        s_thrustLogged = false;
         s_ped = {};
         s_veh = {};
         return;
     }
     if (!nativeExists(N_SET_ENTITY_HAS_GRAVITY)) return;
-    if (exists(s_ped) && s_ped != ped) callNative<void>(N_SET_ENTITY_HAS_GRAVITY, s_ped, true);
-    callNative<void>(N_SET_ENTITY_HAS_GRAVITY, ped, false);
+    if (!s_active) logGame("zerog: on");
+    if (exists(s_ped) && s_ped != ped) pedGravity(s_ped, true);
+    pedGravity(ped, false);
     s_ped = ped;
     if (exists(s_veh) && s_veh != veh && nativeExists(N_SET_VEHICLE_GRAVITY))
         callNative<void>(N_SET_VEHICLE_GRAVITY, s_veh, true);
     if (exists(veh)) {
         if (nativeExists(N_SET_VEHICLE_GRAVITY)) callNative<void>(N_SET_VEHICLE_GRAVITY, veh, false);
         s_veh = veh;
+        s_thrustLogged = false;
     } else {
         s_veh = {};
         if (keyIsDown(VK_SPACE)) {
@@ -1689,6 +1709,12 @@ void zeroGravityTick(Entity ped, bool on, float dt) {
             if (vz > 8.5f) vz = 8.5f;
             const Vector3 nv{v.x, v.y, vz, 0.0f};
             callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+            if (!s_thrustLogged) {
+                s_thrustLogged = true;
+                logGame("zerog: float up");
+            }
+        } else {
+            s_thrustLogged = false;
         }
     }
     s_active = true;
@@ -1708,7 +1734,10 @@ bool spawnGravityWell() {
     const float wz = o.z + f.z * 14.0f + 1.0f;
     const int32_t id = callNative<int32_t>(N_CREATE_GRAVITY_WELL, static_cast<int32_t>(0), ped, wx, wy, wz, 28.0f,
                                           65.0f, 6.0f, true);
-    if (id < 0) return false;
+    if (id < 0) {
+        logGame("gravity: create failed");
+        return false;
+    }
     g_lastGravityWellId = id;
     logGame("gravity: well spawned");
     return true;
@@ -1736,6 +1765,44 @@ bool fillPopulation() {
         ok = true;
     }
     return ok;
+}
+
+// ---- Batch: powers fix and movement extras ----
+constexpr uint64_t N_DELETE_ALL_TRAINS = 0x7A0E80085CEDF5ECULL;
+
+bool launchUp(Entity ped, float speed) {
+    if (!exists(ped)) return false;
+    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) return false;
+    const float up = speed < 8.0f ? 8.0f : speed;
+    callNative<void>(N_SET_PED_CAN_RAGDOLL, ped, false);
+    const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+    const Vector3 nv{v.x, v.y, up, 0.0f};
+    callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+    logGame("power: sky leap");
+    return true;
+}
+
+bool teleportToAimPoint() {
+    Entity target = playerVehicle();
+    if (!target.valid()) target = playerPed();
+    if (!exists(target)) return false;
+    if (!nativeExists(N_GET_GAMEPLAY_CAM_COORD)) return false;
+    const Vector3 o = callNative<Vector3>(N_GET_GAMEPLAY_CAM_COORD);
+    const Vector3 f = camForward();
+    Vector3 dest{o.x + f.x * 40.0f, o.y + f.y * 40.0f, o.z + f.z * 40.0f, 0.0f};
+    if (nativeExists(N_GET_APPROX_HEIGHT_FOR_POINT)) {
+        const float gz = callNative<float>(N_GET_APPROX_HEIGHT_FOR_POINT, dest.x, dest.y);
+        if (std::isfinite(gz) && gz > -100.0f && gz < 2000.0f && gz > dest.z - 80.0f) dest.z = gz + 1.0f;
+    }
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, dest);
+    logGame("teleport: aim point");
+    return teleportToPos(dest);
+}
+
+bool deleteAllTrains() {
+    if (!nativeExists(N_DELETE_ALL_TRAINS)) return false;
+    callNative<void>(N_DELETE_ALL_TRAINS);
+    return true;
 }
 
 }  // namespace game

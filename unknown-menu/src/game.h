@@ -138,6 +138,11 @@ void clearGravityWell();
 void setWeatherFrozen(bool on);
 bool fillPopulation();
 
+// Batch: powers fix and movement extras.
+bool launchUp(Entity ped, float speed);
+bool teleportToAimPoint();
+bool deleteAllTrains();
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

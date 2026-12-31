@@ -151,6 +151,8 @@ bool g_freezeWeather = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
+bool g_hasSavedPos2 = false;
+float g_savedPosX2 = 0.0f, g_savedPosY2 = 0.0f, g_savedPosZ2 = 0.0f;
 
 bool g_realCarLogos = false;
 std::vector<std::vector<const char*>> g_vehicleDisplayNames;
@@ -687,7 +689,11 @@ void saveSettings() {
                  "lightning_gun=%d\n"
                  "teleport_gun=%d\n"
                  "zero_gravity=%d\n"
-                 "freeze_weather=%d\n",
+                 "freeze_weather=%d\n"
+                 "saved_pos_2=%d\n"
+                 "saved_x_2=%d\n"
+                 "saved_y_2=%d\n"
+                 "saved_z_2=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -713,7 +719,9 @@ void saveSettings() {
                  g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex,
                  g_explosivePunch ? 1 : 0, g_airGlide ? 1 : 0, g_vehicleInvisible ? 1 : 0,
                  g_explosionGun ? 1 : 0, g_lightningGun ? 1 : 0, g_teleportGun ? 1 : 0,
-                 g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0);
+                 g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
+                 g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
+                 static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f));
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -814,6 +822,10 @@ void loadSettings() {
         else if (std::strcmp(key, "saved_x") == 0) g_savedPosX = static_cast<float>(value) / 100.0f;
         else if (std::strcmp(key, "saved_y") == 0) g_savedPosY = static_cast<float>(value) / 100.0f;
         else if (std::strcmp(key, "saved_z") == 0) g_savedPosZ = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "saved_pos_2") == 0) g_hasSavedPos2 = value != 0;
+        else if (std::strcmp(key, "saved_x_2") == 0) g_savedPosX2 = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "saved_y_2") == 0) g_savedPosY2 = static_cast<float>(value) / 100.0f;
+        else if (std::strcmp(key, "saved_z_2") == 0) g_savedPosZ2 = static_cast<float>(value) / 100.0f;
         else if (std::strcmp(key, "money_amount") == 0) g_moneyIndex = value;
         else if (std::strcmp(key, "no_recoil") == 0) g_noRecoil = value != 0;
         else if (std::strcmp(key, "first_person") == 0) g_firstPerson = value != 0;
@@ -1074,6 +1086,31 @@ void actGoSavedPos() {
     setStatus(game::teleportToPos(p) ? "Teleported to saved position." : "No player.");
 }
 
+void actSavePos2() {
+    Entity e = game::playerVehicle();
+    if (!game::exists(e)) e = game::playerPed();
+    if (!game::exists(e)) {
+        setStatus("No player.");
+        return;
+    }
+    const Vector3 p = game::coords(e);
+    g_savedPosX2 = p.x;
+    g_savedPosY2 = p.y;
+    g_savedPosZ2 = p.z;
+    g_hasSavedPos2 = true;
+    saveSettings();
+    setStatus("Position 2 saved.");
+}
+
+void actGoSavedPos2() {
+    if (!g_hasSavedPos2) {
+        setStatus("No saved position 2 yet.");
+        return;
+    }
+    const Vector3 p{g_savedPosX2, g_savedPosY2, g_savedPosZ2, 0.0f};
+    setStatus(game::teleportToPos(p) ? "Teleported to saved position 2." : "No player.");
+}
+
 void moveUi(float dx, float dy) {
     g_uiOffX += dx;
     g_uiOffY += dy;
@@ -1121,9 +1158,9 @@ void noclipTick(float dt) {
     game::setFreezePosition(g_noclipEnt, true);
     game::setEntityCollision(g_noclipEnt, false);
     if (g_state.open) return;
-    const float deg = 0.01745329252f;
     const Vector3 gr = game::camRot();
-    const float yaw = gr.z * deg, pitch = gr.x * deg;
+    // In this game the camera angles come in radians.
+    const float yaw = gr.z, pitch = gr.x;
     float fwd = (keyIsDown('W') ? 1.0f : 0.0f) - (keyIsDown('S') ? 1.0f : 0.0f);
     float side = (keyIsDown('D') ? 1.0f : 0.0f) - (keyIsDown('A') ? 1.0f : 0.0f);
     float up = ((keyIsDown(VK_SPACE) || keyIsDown('E')) ? 1.0f : 0.0f) -
@@ -1524,6 +1561,31 @@ void actDash() {
     else setStatus("Stand on foot and wait for the dash to recharge.");
 }
 
+void actSkyLeap() {
+    Entity ped = game::playerPed();
+    setStatus(game::launchUp(ped, 28.0f) ? "Sky Leap." : "Stand on foot to use Sky Leap.");
+}
+
+void actAimTeleport() {
+    setStatus(game::teleportToAimPoint() ? "Teleported to aim point (40 m)." : "No player or camera.");
+}
+
+void actUp25() {
+    Entity target = game::playerVehicle();
+    if (!game::exists(target)) target = game::playerPed();
+    if (!game::exists(target)) {
+        setStatus("No player.");
+        return;
+    }
+    Vector3 p = game::coords(target);
+    p.z += 25.0f;
+    setStatus(game::teleportToPos(p) ? "Moved up 25 m." : "No player.");
+}
+
+void actDeleteTrains() {
+    setStatus(game::deleteAllTrains() ? "All trains removed." : "Delete All Trains is not available.");
+}
+
 void actGravityWell() {
     setStatus(game::spawnGravityWell() ? "Gravity well placed 14 m ahead." : "Gravity well is not available.");
 }
@@ -1736,6 +1798,7 @@ void buildMenu() {
         page.name = "POWERS";
         page.items.push_back(MenuItem::makeToggle("Air Glide (Hold Space)", &g_airGlide));
         page.items.push_back(MenuItem::makeAction("Velocity Dash", actDash));
+        page.items.push_back(MenuItem::makeAction("Sky Leap", actSkyLeap));
         page.items.push_back(MenuItem::makeToggle("Zero Gravity (Hold Space)", &g_zeroGravity));
         page.items.push_back(MenuItem::makeAction("Gravity Well", actGravityWell));
         player.pages.push_back(page);
@@ -1875,6 +1938,10 @@ void buildMenu() {
     move.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
     move.items.push_back(MenuItem::makeAction("Teleport to Nearest Road", actTeleportRoad));
     move.items.push_back(MenuItem::makeAction("Bring Last Vehicle", actBringVehicle));
+    move.items.push_back(MenuItem::makeAction("Teleport to Aim Point (40 m)", actAimTeleport));
+    move.items.push_back(MenuItem::makeAction("Move Up 25 m", actUp25));
+    move.items.push_back(MenuItem::makeAction("Save Position 2", actSavePos2));
+    move.items.push_back(MenuItem::makeAction("Go to Position 2", actGoSavedPos2));
     g_menu.push_back(move);
 
     MenuCategory world;
@@ -1895,6 +1962,7 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeAction("Clear Area (100 m)", actClearArea));
     world.items.push_back(MenuItem::makeAction("Clear Nearby Peds", actClearPeds));
     world.items.push_back(MenuItem::makeAction("Fill Traffic & Peds", actFillPopulation));
+    world.items.push_back(MenuItem::makeAction("Delete All Trains", actDeleteTrains));
     world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
     world.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
     g_menu.push_back(world);
@@ -2285,6 +2353,7 @@ void onToggleChanged(const MenuItem& it, bool on) {
         if (!on) game::explosivePunchTick(game::playerPed(), false, 0.0f);
         setStatus(on ? "Explosive Punch on. Hit to blast." : "Explosive Punch off.");
     } else if (it.toggle == &g_airGlide) {
+        appendLog(on ? "power: air glide on" : "power: air glide off");
         setStatus(on ? "Air Glide on. Hold Space while falling." : "Air Glide off.");
     } else if (it.toggle == &g_vehicleInvisible) {
         game::vehicleInvisibleTick(game::playerVehicle(), on);
@@ -2315,6 +2384,7 @@ void onToggleChanged(const MenuItem& it, bool on) {
         }
     } else if (it.toggle == &g_zeroGravity) {
         if (!on) game::zeroGravityTick(game::playerPed(), false, 0.0f);
+        appendLog(on ? "power: zero gravity on" : "power: zero gravity off");
         setStatus(on ? "Zero Gravity on. Hold Space on foot to float up." : "Zero Gravity off.");
     } else if (it.toggle == &g_freezeWeather) {
         game::setWeatherFrozen(on);
