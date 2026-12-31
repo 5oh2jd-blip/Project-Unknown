@@ -446,3 +446,10 @@ helper scripts for this game build.
 - Long part lists are split into Part Page choices of 30 items.
 - Holding an arrow, W, A, S or D key now repeats through lists. Shift + Up/Down and Page Up/Page Down jump 10 rows.
 - Every word and in the menu is now &.
+## Version 0.9.55 (weapon customization, MODS page, accessories fix)
+- WEAPON & COMBAT has a new CUSTOMIZE WEAPON page under LOADOUT: pick a weapon category and weapon, then Part Slot (barrels, muzzles, optics, stocks, magazines, camo, colours, finishes and so on), Part, Fit Selected Part, Take Off Part in Slot, List Fitted Parts and Redraw Weapon.
+- Parts, attachments, colours and variants are booked into the gun's own item slots and fitted the way the game fits them. Parts come from Kerosene's weapon mod catalogue (ACDevkit, MIT).
+- VEHICLE has a MODS page again: every vehicle part in one tab, with Mod Type, Type Page, Colour Group, Part, Part Page, Apply Selected, Remove from Type, Search Type Part by Name, Show All Type Parts, Search Any Part by Name, Any Part Result and Apply Any Part Result.
+- The split upgrade pages (PAINT & COLOURS, PERFORMANCE, BODY & WRAPS, WHEELS & TIRES, INTERIOR, LIGHTS & PLATES, EXTRA & SEARCH) are still there.
+- Wearing a Save Garage accessory or jewelry item no longer takes off every other accessory. Only pieces of the same worn slot come off.
+- Save Garage items now try the item's own body first, then the current body, so fewer items go on the wrong body.

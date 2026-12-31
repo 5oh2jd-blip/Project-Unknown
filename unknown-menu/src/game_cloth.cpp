@@ -26,6 +26,8 @@ namespace {
 constexpr uint32_t kBuild = 1794606036u;  // 1.0.2.1 PE timestamp
 constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva = 0x007A0E80;
 constexpr uint64_t kPinRva = 0x381A110, kUnpinRva = 0x205D410;
+constexpr uint64_t kResolveRva = 0x0526E340;  // ped reference -> CPed*
+const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
 constexpr uint64_t kWearNative = 0x33E80177B03DA5B6ull;
 constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
 constexpr uint64_t kVehicleTask = 0xB160382E3F59FF92ull;
@@ -84,6 +86,7 @@ bool imgReady() {
         {kKeyRva, kKeySig, sizeof kKeySig, "item key"},
         {kResidentRva, kResidentSig, sizeof kResidentSig, "resident"},
         {kRequestRva, kRequestSig, sizeof kRequestSig, "request"},
+        {kResolveRva, kResolveSig, sizeof kResolveSig, "ped resolve"},
     };
     for (const auto& s : list) {
         if (!readable(g_base + s.rva, s.n) || std::memcmp(reinterpret_cast<const void*>(g_base + s.rva), s.sig, s.n) != 0) {
@@ -362,6 +365,25 @@ static bool requestAsset(const uint8_t key[12]) {
         r = -1;
     }
     return r == 1;
+}
+
+// The body gender the game builds a ped's item keys with (1 man, 0 woman), read from its
+// model field. -1 when it can't be read.
+int bodyGender(Entity ped) {
+    if (!imgReady() || !exists(ped)) return -1;
+    using ResolveFn = uint64_t(__fastcall*)(const void*);
+    alignas(16) uint64_t ref[2] = {ped.a, ped.b};
+    uint64_t obj = 0;
+    __try {
+        obj = reinterpret_cast<ResolveFn>(g_base + kResolveRva)(ref);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obj = 0;
+    }
+    if (!obj || !readable(obj + 0x20, 8)) return -1;
+    const uint64_t mi = rd64(obj + 0x20);
+    if (!mi || !readable(mi + 0x264, 4)) return -1;
+    const uint32_t h = rd32(mi + 0x264);
+    return (h != 0 && h != 0xF6A70676u) ? 1 : 0;
 }
 
 bool pedWearsItem(Entity ped, uint32_t item) {

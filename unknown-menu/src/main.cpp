@@ -27,6 +27,7 @@
 #include "body_shape_data.inc"
 #include "weapon_data.inc"
 #include "vehicle_paint_data.inc"
+#include "wmods.h"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -84,6 +85,10 @@ int g_sgColourIndex = 0;
 int g_wsArea = 0;
 int g_wpnCatIndex = 0;
 int g_wpnIndex = 0;
+int g_wmSlotIndex = 0;
+int g_wmPartIndex = 0;
+int g_wmPartPage = 0;
+int g_wsTypePage = 0;
 float g_bodyVal[kBodySliderCount] = {};
 uint8_t g_bodySet[kBodySliderCount] = {};
 int g_vjumpHeightIndex = 2;
@@ -984,7 +989,7 @@ void loadSettings() {
     if (g_paintFifthIndex < 0 || g_paintFifthIndex >= kPaintCount) g_paintFifthIndex = 0;
     if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
     if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
-    if (g_wsArea < 0 || g_wsArea >= 7) g_wsArea = 0;
+    if (g_wsArea < 0 || g_wsArea > 7) g_wsArea = 0;
     if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
     if (g_wpnIndex < 0) g_wpnIndex = 0;
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
@@ -1088,6 +1093,16 @@ int g_bodyIndex = 0;
 std::vector<WeaponDef> g_wpnList;
 std::vector<std::string> g_wpnLabels;
 std::vector<const char*> g_wpnPtrs;
+std::vector<uint32_t> g_wmSlotHashes;
+std::vector<std::string> g_wmSlotLabels;
+std::vector<const char*> g_wmSlotPtrs;
+std::vector<uint32_t> g_wmPartHashes;
+std::vector<std::string> g_wmPartLabels;
+std::vector<const char*> g_wmPartPtrs;
+int g_wmPartPages = 1;
+constexpr int kWmPartsPerPage = 30;
+int g_wsTypePages = 1;
+constexpr int kWsTypesPerPage = 30;
 
 constexpr uint64_t NC_CHANGE_PLAYER_PED = 0x0AB768C90340657CULL;
 constexpr uint64_t NC_GET_PLAYER_INDEX = 0x26A8372BB81C7A4FULL;
@@ -1630,8 +1645,11 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
     // gender the ped wears now first, then the other one, and the item's own pack then
     // the game's default pack.
     const uint32_t packs[2] = {ci.state ? ci.state : 0x44E21C90u, 0};
-    int first = wornBodyGender(ped);
+    int first = game::bodyGender(ped);
+    if (first < 0) first = wornBodyGender(ped);
     if (first < 0) first = ci.gender == 1 ? 1 : (ci.gender == 2 ? 0 : 1);
+    if (ci.source == 1 && ci.gender == 1) first = 1;
+    else if (ci.source == 1 && ci.gender == 2) first = 0;
     int order[2] = {first, 1 - first};
     uint8_t key[12] = {};
     bool haveKey = false;
@@ -1657,8 +1675,13 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
     // Take off what the new piece replaces: the same wardrobe category, and other hair
     // for a hair style. The game adds a piece next to what is there.
     const bool hair = ci.category == 32 || (ci.source == 1 && ci.category == 6);
+    // Accessories & jewelry share one Save Garage list slot but many game slots (hat, glasses,
+    // watch, ring...): take nothing off first, and after the game adds the piece only other
+    // pieces of its own worn category come off.
+    const bool sgAccessory = ci.source == 1 && (ci.category == 3 || ci.category == 8);
     VhWornPiece worn[128] = {};
-    int n = pedWorn(ped, worn, 128);
+    int n = 0;
+    if (!sgAccessory) n = pedWorn(ped, worn, 128);
     if (n < 0) n = 0;
     if (n > 128) n = 128;
     int removed = 0;
@@ -3159,8 +3182,9 @@ struct WsEntry {
 };
 
 enum { WSA_PAINT = 0, WSA_PERF, WSA_BODY, WSA_WHEELS, WSA_INTERIOR, WSA_LIGHTS, WSA_EXTRA, WSA_COUNT };
-static const char* const kWsAreaNames[WSA_COUNT] = {"Paint", "Performance", "Body & Wraps", "Wheels & Tires",
-                                                    "Interior", "Lights & Plates", "Extra & Search"};
+constexpr int WSA_ALL = WSA_COUNT;  // the MODS page: every area in one list
+static const char* const kWsAreaNames[WSA_COUNT + 1] = {"Paint", "Performance", "Body & Wraps", "Wheels & Tires",
+                                                        "Interior", "Lights & Plates", "Extra & Search", "All Mods"};
 constexpr int kWsPaintSlotCount = 5;
 static const uint32_t kWsPaintSlots[kWsPaintSlotCount] = {0xFDB508CBu, 0x96853611u, 0x5A3D8325u, 0xE2A9482Fu,
                                                           0xCA4430C4u};
@@ -3202,6 +3226,7 @@ int g_wsAnyIndex = 0;
 int g_wsColourGroup = 0;
 int g_wsPartPage = 0;
 int g_wsPartPages = 1;
+
 constexpr int kWsPartsPerPage = 30;
 static const char* const kWsColourGroups[] = {"All Colours", "Blacks & Darks", "Greys", "Whites",       "Reds",
                                               "Oranges",     "Yellows",       "Greens", "Cyans & Teals", "Blues",
@@ -3324,6 +3349,8 @@ void wsInvalidateWorkshop() {
     g_wsPartIndex = 0;
     g_wsPartPage = 0;
     g_wsPartPages = 1;
+    g_wsTypePage = 0;
+    g_wsTypePages = 1;
     g_wsQuery.clear();
 }
 
@@ -3485,6 +3512,8 @@ void wsRebuildTypes(bool resetSelection) {
     WsType keep;
     const bool hadKeep = !resetSelection && g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size());
     if (hadKeep) keep = g_wsTypes[g_wsTypeIndex];
+    std::vector<WsType> full;
+    std::vector<std::string> fullLabels;
     g_wsTypes.clear();
     g_wsTypeLabels.clear();
     g_wsTypePtrs.clear();
@@ -3492,6 +3521,7 @@ void wsRebuildTypes(bool resetSelection) {
         g_wsTypeIndex = 0;
         g_wsPartIndex = 0;
         g_wsPartPage = 0;
+        g_wsTypePage = 0;
     }
     if (!g_wsHasModel) {
         g_wsTypeLabels.push_back("(get in a vehicle)");
@@ -3499,14 +3529,17 @@ void wsRebuildTypes(bool resetSelection) {
         g_wsTypesBuilt = true;
         g_wsTypesModelKey = g_wsModelKey;
         g_wsTypesArea = g_wsArea;
+        g_wsTypePages = 1;
+        g_wsTypePage = 0;
         wsRebuildParts();
         return;
     }
+    const bool all = g_wsArea == WSA_ALL;
     auto pushType = [&](const WsType& t, const char* label) {
-        g_wsTypes.push_back(t);
-        g_wsTypeLabels.push_back(label);
+        full.push_back(t);
+        fullLabels.push_back(label);
     };
-    if (g_wsArea == WSA_PAINT) {
+    if (g_wsArea == WSA_PAINT || all) {
         for (int i = 0; i < kWsPaintSlotCount; ++i) {
             WsType t;
             t.kind = WSK_PAINT_SLOT;
@@ -3525,11 +3558,11 @@ void wsRebuildTypes(bool resetSelection) {
     }
     for (int i = 0; i < kWsSlotCount; ++i) {
         const WsSlotDef& s = kWsSlots[i];
-        if (wsSlotArea(s) != g_wsArea) continue;
+        if (!all && wsSlotArea(s) != g_wsArea) continue;
         if (wsPaintColourSlot(s.hash) || wsPaintSlotSkipped(s.hash) || s.hash == kWsPaintTypeSlot) continue;
-        if (g_wsArea == WSA_PERF && s.hash == kWsPerfUnitSlot) continue;
-        if (g_wsArea == WSA_BODY && s.hash == kWsBodyDamageSlot) continue;
-        if (g_wsArea == WSA_WHEELS && s.hash == kWsWheelsSlot) continue;
+        if ((g_wsArea == WSA_PERF || all) && s.hash == kWsPerfUnitSlot) continue;
+        if ((g_wsArea == WSA_BODY || all) && s.hash == kWsBodyDamageSlot) continue;
+        if ((g_wsArea == WSA_WHEELS || all) && s.hash == kWsWheelsSlot) continue;
         std::vector<uint32_t> tmp;
         wsCollectSlotParts(s.hash, tmp);
         if (tmp.empty()) continue;
@@ -3541,32 +3574,52 @@ void wsRebuildTypes(bool resetSelection) {
         std::snprintf(buf, sizeof(buf), "%s (%d)", s.name, static_cast<int>(tmp.size()));
         pushType(t, buf);
     }
-    if (g_wsTypes.empty()) {
+    if (full.empty()) {
         g_wsTypeLabels.push_back("(no types for this car)");
         g_wsTypeIndex = 0;
+        g_wsTypePages = 1;
+        g_wsTypePage = 0;
         wsRebuildPtrs(g_wsTypeLabels, g_wsTypePtrs);
     } else {
-        int sel = 0;
+        int selFull = 0;
         if (hadKeep) {
-            for (int i = 0; i < static_cast<int>(g_wsTypes.size()); ++i) {
-                const WsType& t = g_wsTypes[i];
+            for (int i = 0; i < static_cast<int>(full.size()); ++i) {
+                const WsType& t = full[i];
                 if (t.kind != keep.kind) continue;
                 if (t.kind == WSK_PAINT_SLOT && t.paintSlot != keep.paintSlot) continue;
                 if (t.kind == WSK_SLOT && t.hash != keep.hash) continue;
-                sel = i;
+                selFull = i;
                 break;
             }
         }
-        g_wsTypeIndex = sel;
+        g_wsTypePages = 1;
+        if (all) {
+            g_wsTypePages = (static_cast<int>(full.size()) + kWsTypesPerPage - 1) / kWsTypesPerPage;
+            if (g_wsTypePages < 1) g_wsTypePages = 1;
+            if (g_wsTypePage < 0) g_wsTypePage = 0;
+            if (g_wsTypePage >= g_wsTypePages) g_wsTypePage = g_wsTypePages - 1;
+        } else {
+            g_wsTypePage = 0;
+        }
+        const int perPage = all ? kWsTypesPerPage : static_cast<int>(full.size());
+        const int from = g_wsTypePage * perPage;
+        int to = from + perPage;
+        if (to > static_cast<int>(full.size())) to = static_cast<int>(full.size());
+        for (int i = from; i < to; ++i) {
+            g_wsTypes.push_back(full[i]);
+            g_wsTypeLabels.push_back(fullLabels[i]);
+        }
+        g_wsTypeIndex = 0;
+        if (hadKeep && selFull >= from && selFull < to) g_wsTypeIndex = selFull - from;
         wsRebuildPtrs(g_wsTypeLabels, g_wsTypePtrs);
     }
     g_wsTypesBuilt = true;
     g_wsTypesModelKey = g_wsModelKey;
     g_wsTypesArea = g_wsArea;
     wsRebuildParts();
-    char dbg[128];
-    std::snprintf(dbg, sizeof(dbg), "workshop: area %s -> %d types", kWsAreaNames[g_wsArea],
-                  static_cast<int>(g_wsTypes.size()));
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "workshop: area %s page %d/%d -> %d types", kWsAreaNames[g_wsArea],
+                  g_wsTypePage + 1, g_wsTypePages, static_cast<int>(g_wsTypes.size()));
     appendLog(dbg);
 }
 
@@ -3599,13 +3652,42 @@ const char* const* wsPartOptions(int* count) {
 }
 
 void wsAreaChanged() {
-    if (g_wsArea < 0 || g_wsArea >= WSA_COUNT) g_wsArea = 0;
+    if (g_wsArea < 0 || g_wsArea > WSA_ALL) g_wsArea = 0;
     wsEnsureModel();
     g_wsPartPage = 0;
     wsRebuildTypes(true);
     char buf[160];
     std::snprintf(buf, sizeof(buf), "Mod area: %s (%d types).", kWsAreaNames[g_wsArea],
                   static_cast<int>(g_wsTypes.size()));
+    setStatus(buf);
+}
+
+const char* const* wsTypePageOptions(int* count) {
+    static std::vector<std::string> labels;
+    static std::vector<const char*> ptrs;
+    wsEnsureWorkshop();
+    labels.clear();
+    for (int i = 0; i < g_wsTypePages; ++i) {
+        char b[32];
+        std::snprintf(b, sizeof(b), "Page %d/%d", i + 1, g_wsTypePages);
+        labels.push_back(b);
+    }
+    wsRebuildPtrs(labels, ptrs);
+    if (count) *count = static_cast<int>(ptrs.size());
+    return ptrs.data();
+}
+
+void wsTypePageChanged() {
+    wsEnsureWorkshop();
+    if (g_wsTypePages < 1) g_wsTypePages = 1;
+    if (g_wsTypePage < 0) g_wsTypePage = 0;
+    if (g_wsTypePage >= g_wsTypePages) g_wsTypePage = g_wsTypePages - 1;
+    g_wsTypeIndex = 0;
+    g_wsPartIndex = 0;
+    g_wsPartPage = 0;
+    wsRebuildTypes(false);
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Type page %d of %d.", g_wsTypePage + 1, g_wsTypePages);
     setStatus(buf);
 }
 
@@ -3906,6 +3988,7 @@ void wsUseArea(int a) {
         g_wsArea = a;
         g_wsPartPage = 0;
         g_wsPartIndex = 0;
+        g_wsTypePage = 0;
     }
     wsEnsureWorkshop();
 }
@@ -3961,6 +4044,40 @@ const WsActFn kWsSearchFns[WSA_COUNT] = {wsTypeSearchA<0>, wsTypeSearchA<1>, wsT
 const WsActFn kWsShowAllFns[WSA_COUNT] = {wsShowAllA<0>, wsShowAllA<1>, wsShowAllA<2>, wsShowAllA<3>,
                                           wsShowAllA<4>, wsShowAllA<5>, wsShowAllA<6>};
 
+// The MODS page shows every area in one list, with its own type paging.
+const char* const* wsModsTypeOptions(int* count) {
+    wsUseArea(WSA_ALL);
+    return wsTypeOptions(count);
+}
+const char* const* wsModsPartOptions(int* count) {
+    wsUseArea(WSA_ALL);
+    return wsPartOptions(count);
+}
+const char* const* wsModsPartPageOptions(int* count) {
+    wsUseArea(WSA_ALL);
+    return wsPartPageOptions(count);
+}
+const char* const* wsModsTypePageOptions(int* count) {
+    wsUseArea(WSA_ALL);
+    return wsTypePageOptions(count);
+}
+void wsModsApply() {
+    wsUseArea(WSA_ALL);
+    wsApplySelected();
+}
+void wsModsRemove() {
+    wsUseArea(WSA_ALL);
+    wsRemoveSelected();
+}
+void wsModsSearch() {
+    wsUseArea(WSA_ALL);
+    actWsTypeSearch();
+}
+void wsModsShowAll() {
+    wsUseArea(WSA_ALL);
+    wsShowAllTypeParts();
+}
+
 // ---- Weapon loadout -------------------------------------------------------
 bool g_wpnBuilt = false;
 
@@ -4003,6 +4120,9 @@ void wpnCatChanged() {
     if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
     g_wpnIndex = 0;
     g_wpnBuilt = false;
+    g_wmSlotIndex = 0;
+    g_wmPartIndex = 0;
+    g_wmPartPage = 0;
     wpnApplyFilter();
     char buf[160];
     if (g_wpnCatIndex == 0) {
@@ -4022,6 +4142,9 @@ void wpnChanged() {
         return;
     }
     if (g_wpnIndex < 0 || g_wpnIndex >= static_cast<int>(g_wpnList.size())) g_wpnIndex = 0;
+    g_wmSlotIndex = 0;
+    g_wmPartIndex = 0;
+    g_wmPartPage = 0;
     char buf[160];
     std::snprintf(buf, sizeof(buf), "Selected weapon: %s.", g_wpnList[g_wpnIndex].name);
     setStatus(buf);
@@ -4182,6 +4305,218 @@ void actWpnResetAllStats() {
     const bool ok = weaponStatClear(0, nullptr) != 0;
     appendLog(ok ? "loadout: all aim stats restored" : "loadout: no aim stats to restore");
     setStatus(ok ? "All weapon aim stats restored." : "No weapon aim stats to restore.");
+}
+
+// ---- Weapon customization -------------------------------------------------
+uint32_t wmWeapon() {
+    const WeaponDef* w = wpnSelected();
+    return w ? w->hash : 0;
+}
+
+void wmRebuildSlots() {
+    g_wmSlotHashes.clear();
+    g_wmSlotLabels.clear();
+    g_wmSlotPtrs.clear();
+    const uint32_t wpn = wmWeapon();
+    const int n = wpn ? wmods::slotCount(wpn) : 0;
+    for (int i = 0; i < n; ++i) {
+        uint32_t slot = 0;
+        std::string label;
+        if (!wmods::slotAt(wpn, i, &slot, &label)) continue;
+        g_wmSlotHashes.push_back(slot);
+        g_wmSlotLabels.push_back(label);
+    }
+    if (g_wmSlotLabels.empty())
+        g_wmSlotLabels.push_back(wpn ? "(this weapon has no parts)" : "(pick a weapon)");
+    for (const std::string& s : g_wmSlotLabels) g_wmSlotPtrs.push_back(s.c_str());
+    if (g_wmSlotIndex < 0 || g_wmSlotIndex >= static_cast<int>(g_wmSlotHashes.size())) g_wmSlotIndex = 0;
+}
+
+const char* const* wmSlotOptions(int* count) {
+    wmRebuildSlots();
+    if (count) *count = static_cast<int>(g_wmSlotPtrs.size());
+    return g_wmSlotPtrs.data();
+}
+
+int wmPagesNow() {
+    const uint32_t wpn = wmWeapon();
+    const int pc = wpn && g_wmSlotIndex < wmods::slotCount(wpn) ? wmods::partCount(wpn, g_wmSlotIndex) : 0;
+    if (pc <= 0) return 1;
+    return (pc + kWmPartsPerPage - 1) / kWmPartsPerPage;
+}
+
+void wmRebuildParts() {
+    g_wmPartHashes.clear();
+    g_wmPartLabels.clear();
+    g_wmPartPtrs.clear();
+    g_wmPartPages = wmPagesNow();
+    if (g_wmPartPage < 0) g_wmPartPage = 0;
+    if (g_wmPartPage >= g_wmPartPages) g_wmPartPage = g_wmPartPages - 1;
+    const uint32_t wpn = wmWeapon();
+    const int pc = wpn && g_wmSlotIndex < wmods::slotCount(wpn) ? wmods::partCount(wpn, g_wmSlotIndex) : 0;
+    if (pc <= 0) {
+        g_wmPartLabels.push_back(wpn ? "(no parts in this slot)" : "(pick a weapon)");
+    } else {
+        const int from = g_wmPartPage * kWmPartsPerPage;
+        int to = from + kWmPartsPerPage;
+        if (to > pc) to = pc;
+        for (int i = from; i < to; ++i) {
+            uint32_t hash = 0;
+            std::string label;
+            if (!wmods::partAt(wpn, g_wmSlotIndex, i, &hash, &label)) continue;
+            g_wmPartHashes.push_back(hash);
+            g_wmPartLabels.push_back(std::move(label));
+        }
+        if (g_wmPartLabels.empty()) g_wmPartLabels.push_back("(no parts in this slot)");
+    }
+    for (const std::string& s : g_wmPartLabels) g_wmPartPtrs.push_back(s.c_str());
+    if (g_wmPartIndex < 0 || g_wmPartIndex >= static_cast<int>(g_wmPartHashes.size())) g_wmPartIndex = 0;
+}
+
+const char* const* wmPartOptions(int* count) {
+    wmRebuildParts();
+    if (count) *count = static_cast<int>(g_wmPartPtrs.size());
+    return g_wmPartPtrs.data();
+}
+
+const char* const* wmPartPageOptions(int* count) {
+    static std::vector<std::string> labels;
+    static std::vector<const char*> ptrs;
+    labels.clear();
+    ptrs.clear();
+    const int pages = wmPagesNow();
+    for (int i = 0; i < pages; ++i) {
+        char b[32];
+        std::snprintf(b, sizeof(b), "Page %d/%d", i + 1, pages);
+        labels.push_back(b);
+    }
+    for (const std::string& s : labels) ptrs.push_back(s.c_str());
+    if (count) *count = static_cast<int>(ptrs.size());
+    return ptrs.data();
+}
+
+void wmResetForWeapon() {
+    g_wmSlotIndex = 0;
+    g_wmPartIndex = 0;
+    g_wmPartPage = 0;
+}
+
+bool wmSelectedPart(uint32_t* hash, std::string* label) {
+    const uint32_t wpn = wmWeapon();
+    if (!wpn || g_wmSlotIndex < 0 || g_wmSlotIndex >= wmods::slotCount(wpn)) return false;
+    const int pc = wmods::partCount(wpn, g_wmSlotIndex);
+    const int full = g_wmPartPage * kWmPartsPerPage + g_wmPartIndex;
+    if (full < 0 || full >= pc) return false;
+    return wmods::partAt(wpn, g_wmSlotIndex, full, hash, label);
+}
+
+void wmSlotChanged() {
+    wmRebuildSlots();
+    g_wmPartIndex = 0;
+    g_wmPartPage = 0;
+    wmRebuildParts();
+    char buf[180];
+    const std::string label = (g_wmSlotIndex >= 0 && g_wmSlotIndex < static_cast<int>(g_wmSlotLabels.size()))
+                                  ? g_wmSlotLabels[g_wmSlotIndex]
+                                  : "slot";
+    std::snprintf(buf, sizeof(buf), "Part slot: %s", label.c_str());
+    setStatus(buf);
+}
+
+void wmPartChanged() {
+    wmRebuildParts();
+    uint32_t hash = 0;
+    std::string label;
+    if (!wmSelectedPart(&hash, &label)) return;
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "Selected part: %s.", label.c_str());
+    setStatus(buf);
+}
+
+void wmPartPageChanged() {
+    g_wmPartPages = wmPagesNow();
+    if (g_wmPartPage < 0) g_wmPartPage = 0;
+    if (g_wmPartPage >= g_wmPartPages) g_wmPartPage = g_wmPartPages - 1;
+    g_wmPartIndex = 0;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Part page %d of %d.", g_wmPartPage + 1, g_wmPartPages);
+    setStatus(buf);
+}
+
+const char* wmStopText(const std::string& r) {
+    if (r == "inventory") return "Only Jason & Lucia keep weapon parts, & the gun must be in your inventory.";
+    if (r == "gun") return "That gun is not in your inventory. Give it first.";
+    if (r == "noslot") return "This gun has no slot for that part in its current setup.";
+    if (r == "slot") return "The game did not take that part. See menu.log.";
+    if (r == "equip") return "The game took the part but did not fit it. See menu.log.";
+    return "That part did not go on.";
+}
+
+void actWmFit() {
+    const uint32_t wpn = wmWeapon();
+    if (!wpn) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    if (!wmods::customizable(wpn)) {
+        setStatus("That weapon has no parts or colours in the list.");
+        return;
+    }
+    uint32_t hash = 0;
+    std::string label;
+    if (!wmSelectedPart(&hash, &label)) {
+        setStatus("Pick a part slot & part first.");
+        return;
+    }
+    std::string how;
+    const std::string r = wmods::applySlot(wpn, g_wmSlotIndex, hash, &how);
+    char dbg[220];
+    std::snprintf(dbg, sizeof(dbg), "wmods: apply %08X (%s) slot %d -> %s (%s)", hash, label.c_str(), g_wmSlotIndex,
+                  r.empty() ? "ok" : r.c_str(), how.c_str());
+    appendLog(dbg);
+    if (r.empty()) {
+        char buf[180];
+        if (hash) std::snprintf(buf, sizeof(buf), "Fitted: %s.", label.c_str());
+        else std::snprintf(buf, sizeof(buf), "Part slot cleared.");
+        setStatus(buf);
+    } else {
+        setStatus(wmStopText(r));
+    }
+}
+
+void actWmTakeOffSlot() {
+    const uint32_t wpn = wmWeapon();
+    if (!wpn || !wmods::customizable(wpn)) {
+        setStatus("Pick a customizable weapon first.");
+        return;
+    }
+    std::string how;
+    const std::string r = wmods::applySlot(wpn, g_wmSlotIndex, 0, &how);
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "wmods: take off slot %d -> %s", g_wmSlotIndex, r.empty() ? "ok" : r.c_str());
+    appendLog(dbg);
+    setStatus(r.empty() ? "Part taken off." : wmStopText(r));
+}
+
+void actWmListParts() {
+    const uint32_t wpn = wmWeapon();
+    if (!wpn) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    const std::string s = wmods::listParts(wpn);
+    appendLog(("wmods: list " + s).c_str());
+    setStatus(s.c_str());
+}
+
+void actWmRedraw() {
+    const uint32_t wpn = wmWeapon();
+    if (!wpn) {
+        setStatus("No weapon selected.");
+        return;
+    }
+    wmods::redraw(wpn);
+    setStatus("Weapon drawn again with its new parts.");
 }
 
 // ---- Menu model -----------------------------------------------------------
@@ -4387,6 +4722,20 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "CUSTOMIZE WEAPON";
+        page.items.push_back(MenuItem::makeDynamicChoice("Weapon Category", &g_wpnCatIndex, wpnCatOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Weapon", &g_wpnIndex, wpnOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part Slot", &g_wmSlotIndex, wmSlotOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wmPartPage, wmPartPageOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wmPartIndex, wmPartOptions));
+        page.items.push_back(MenuItem::makeAction("Fit Selected Part", actWmFit));
+        page.items.push_back(MenuItem::makeAction("Take Off Part in Slot", actWmTakeOffSlot));
+        page.items.push_back(MenuItem::makeAction("List Fitted Parts", actWmListParts));
+        page.items.push_back(MenuItem::makeAction("Redraw Weapon", actWmRedraw));
+        combat.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "WEAPON EFFECTS";
         page.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
         page.items.push_back(MenuItem::makeToggle("Explosion Gun", &g_explosionGun));
@@ -4407,6 +4756,23 @@ void buildMenu() {
 
     MenuCategory vehicle;
     vehicle.name = "VEHICLE";
+    {
+        MenuPage page;
+        page.name = "MODS";
+        page.items.push_back(MenuItem::makeDynamicChoice("Mod Type", &g_wsTypeIndex, wsModsTypeOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Type Page", &g_wsTypePage, wsModsTypePageOptions));
+        page.items.push_back(MenuItem::makeChoice("Colour Group", &g_wsColourGroup, kWsColourGroups, kWsColourGroupCount));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, wsModsPartOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wsPartPage, wsModsPartPageOptions));
+        page.items.push_back(MenuItem::makeAction("Apply Selected", wsModsApply));
+        page.items.push_back(MenuItem::makeAction("Remove from Type", wsModsRemove));
+        page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", wsModsSearch));
+        page.items.push_back(MenuItem::makeAction("Show All Type Parts", wsModsShowAll));
+        page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
+        page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
+        page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
+        vehicle.pages.push_back(page);
+    }
     {
         static const char* const kWsPageNames[WSA_COUNT] = {"PAINT & COLOURS", "PERFORMANCE", "BODY & WRAPS", "WHEELS & TIRES",
                                                              "INTERIOR", "LIGHTS & PLATES", "EXTRA & SEARCH"};
@@ -5078,6 +5444,22 @@ void onToggleChanged(const MenuItem& it, bool on) {
 }
 
 void onChoiceChanged(const MenuItem& it) {
+    if (it.choice == &g_wmSlotIndex) {
+        wmSlotChanged();
+        return;
+    }
+    if (it.choice == &g_wmPartPage) {
+        wmPartPageChanged();
+        return;
+    }
+    if (it.choice == &g_wmPartIndex) {
+        wmPartChanged();
+        return;
+    }
+    if (it.choice == &g_wsTypePage) {
+        wsTypePageChanged();
+        return;
+    }
     if (it.choice == &g_wsPartPage) {
         wsPartPageChanged();
         return;
@@ -5468,6 +5850,10 @@ void useItem(MenuItem& it, int adjust) {
         }
         if (adjust == 0 && it.choice == &g_wpnIndex) {
             actGiveSelectedWeapon();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_wmPartIndex) {
+            actWmFit();
             return;
         }
         if (adjust == 0 && it.choice == &g_vehicleIndex) {
