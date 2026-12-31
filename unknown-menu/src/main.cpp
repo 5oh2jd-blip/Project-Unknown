@@ -989,7 +989,7 @@ void loadSettings() {
     if (g_paintFifthIndex < 0 || g_paintFifthIndex >= kPaintCount) g_paintFifthIndex = 0;
     if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
     if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
-    if (g_wsArea < 0 || g_wsArea > 7) g_wsArea = 0;
+    if (g_wsArea < 0 || g_wsArea > 6) g_wsArea = 0;
     if (g_wpnCatIndex < 0 || g_wpnCatIndex > kWpnCatCount) g_wpnCatIndex = 0;
     if (g_wpnIndex < 0) g_wpnIndex = 0;
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
@@ -3652,7 +3652,7 @@ const char* const* wsPartOptions(int* count) {
 }
 
 void wsAreaChanged() {
-    if (g_wsArea < 0 || g_wsArea > WSA_ALL) g_wsArea = 0;
+    if (g_wsArea < 0 || g_wsArea >= WSA_COUNT) g_wsArea = 0;
     wsEnsureModel();
     g_wsPartPage = 0;
     wsRebuildTypes(true);
@@ -3980,102 +3980,6 @@ void wsColourGroupChanged() {
     char buf[120];
     std::snprintf(buf, sizeof(buf), "Colour group: %s (%d colours).", kWsColourGroups[g_wsColourGroup], wsPartCountNow());
     setStatus(buf);
-}
-
-// Each vehicle upgrade page sets its own area before it reads or changes the workshop.
-void wsUseArea(int a) {
-    if (g_wsArea != a) {
-        g_wsArea = a;
-        g_wsPartPage = 0;
-        g_wsPartIndex = 0;
-        g_wsTypePage = 0;
-    }
-    wsEnsureWorkshop();
-}
-template <int A>
-const char* const* wsTypeOptionsA(int* count) {
-    wsUseArea(A);
-    return wsTypeOptions(count);
-}
-template <int A>
-const char* const* wsPartOptionsA(int* count) {
-    wsUseArea(A);
-    return wsPartOptions(count);
-}
-template <int A>
-const char* const* wsPartPageOptionsA(int* count) {
-    wsUseArea(A);
-    return wsPartPageOptions(count);
-}
-template <int A>
-void wsTypeSearchA() {
-    wsUseArea(A);
-    actWsTypeSearch();
-}
-template <int A>
-void wsShowAllA() {
-    wsUseArea(A);
-    wsShowAllTypeParts();
-}
-template <int A>
-void wsApplyA() {
-    wsUseArea(A);
-    wsApplySelected();
-}
-template <int A>
-void wsRemoveA() {
-    wsUseArea(A);
-    wsRemoveSelected();
-}
-using WsOptFn = const char* const* (*)(int*);
-using WsActFn = void (*)();
-const WsOptFn kWsTypeFns[WSA_COUNT] = {wsTypeOptionsA<0>, wsTypeOptionsA<1>, wsTypeOptionsA<2>, wsTypeOptionsA<3>,
-                                       wsTypeOptionsA<4>, wsTypeOptionsA<5>, wsTypeOptionsA<6>};
-const WsOptFn kWsPartFns[WSA_COUNT] = {wsPartOptionsA<0>, wsPartOptionsA<1>, wsPartOptionsA<2>, wsPartOptionsA<3>,
-                                       wsPartOptionsA<4>, wsPartOptionsA<5>, wsPartOptionsA<6>};
-const WsOptFn kWsPageFns[WSA_COUNT] = {wsPartPageOptionsA<0>, wsPartPageOptionsA<1>, wsPartPageOptionsA<2>, wsPartPageOptionsA<3>,
-                                       wsPartPageOptionsA<4>, wsPartPageOptionsA<5>, wsPartPageOptionsA<6>};
-const WsActFn kWsApplyFns[WSA_COUNT] = {wsApplyA<0>, wsApplyA<1>, wsApplyA<2>, wsApplyA<3>,
-                                        wsApplyA<4>, wsApplyA<5>, wsApplyA<6>};
-const WsActFn kWsRemoveFns[WSA_COUNT] = {wsRemoveA<0>, wsRemoveA<1>, wsRemoveA<2>, wsRemoveA<3>,
-                                         wsRemoveA<4>, wsRemoveA<5>, wsRemoveA<6>};
-const WsActFn kWsSearchFns[WSA_COUNT] = {wsTypeSearchA<0>, wsTypeSearchA<1>, wsTypeSearchA<2>, wsTypeSearchA<3>,
-                                         wsTypeSearchA<4>, wsTypeSearchA<5>, wsTypeSearchA<6>};
-const WsActFn kWsShowAllFns[WSA_COUNT] = {wsShowAllA<0>, wsShowAllA<1>, wsShowAllA<2>, wsShowAllA<3>,
-                                          wsShowAllA<4>, wsShowAllA<5>, wsShowAllA<6>};
-
-// The MODS page shows every area in one list, with its own type paging.
-const char* const* wsModsTypeOptions(int* count) {
-    wsUseArea(WSA_ALL);
-    return wsTypeOptions(count);
-}
-const char* const* wsModsPartOptions(int* count) {
-    wsUseArea(WSA_ALL);
-    return wsPartOptions(count);
-}
-const char* const* wsModsPartPageOptions(int* count) {
-    wsUseArea(WSA_ALL);
-    return wsPartPageOptions(count);
-}
-const char* const* wsModsTypePageOptions(int* count) {
-    wsUseArea(WSA_ALL);
-    return wsTypePageOptions(count);
-}
-void wsModsApply() {
-    wsUseArea(WSA_ALL);
-    wsApplySelected();
-}
-void wsModsRemove() {
-    wsUseArea(WSA_ALL);
-    wsRemoveSelected();
-}
-void wsModsSearch() {
-    wsUseArea(WSA_ALL);
-    actWsTypeSearch();
-}
-void wsModsShowAll() {
-    wsUseArea(WSA_ALL);
-    wsShowAllTypeParts();
 }
 
 // ---- Weapon loadout -------------------------------------------------------
@@ -4759,42 +4663,19 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "MODS";
-        page.items.push_back(MenuItem::makeDynamicChoice("Mod Type", &g_wsTypeIndex, wsModsTypeOptions));
-        page.items.push_back(MenuItem::makeDynamicChoice("Type Page", &g_wsTypePage, wsModsTypePageOptions));
+        page.items.push_back(MenuItem::makeChoice("Area", &g_wsArea, kWsAreaNames, WSA_COUNT));
+        page.items.push_back(MenuItem::makeDynamicChoice("Type", &g_wsTypeIndex, wsTypeOptions));
         page.items.push_back(MenuItem::makeChoice("Colour Group", &g_wsColourGroup, kWsColourGroups, kWsColourGroupCount));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, wsModsPartOptions));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wsPartPage, wsModsPartPageOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected", wsModsApply));
-        page.items.push_back(MenuItem::makeAction("Remove from Type", wsModsRemove));
-        page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", wsModsSearch));
-        page.items.push_back(MenuItem::makeAction("Show All Type Parts", wsModsShowAll));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, wsPartOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wsPartPage, wsPartPageOptions));
+        page.items.push_back(MenuItem::makeAction("Apply Selected", wsApplySelected));
+        page.items.push_back(MenuItem::makeAction("Remove from Type", wsRemoveSelected));
+        page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", actWsTypeSearch));
+        page.items.push_back(MenuItem::makeAction("Show All Type Parts", wsShowAllTypeParts));
         page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
         page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
         page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
         vehicle.pages.push_back(page);
-    }
-    {
-        static const char* const kWsPageNames[WSA_COUNT] = {"PAINT & COLOURS", "PERFORMANCE", "BODY & WRAPS", "WHEELS & TIRES",
-                                                             "INTERIOR", "LIGHTS & PLATES", "EXTRA & SEARCH"};
-        for (int a = 0; a < WSA_COUNT; ++a) {
-            MenuPage page;
-            page.name = kWsPageNames[a];
-            page.items.push_back(MenuItem::makeDynamicChoice("Type", &g_wsTypeIndex, kWsTypeFns[a]));
-            if (a == WSA_PAINT)
-                page.items.push_back(MenuItem::makeChoice("Colour Group", &g_wsColourGroup, kWsColourGroups, kWsColourGroupCount));
-            page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, kWsPartFns[a]));
-            page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wsPartPage, kWsPageFns[a]));
-            page.items.push_back(MenuItem::makeAction("Apply Selected", kWsApplyFns[a]));
-            page.items.push_back(MenuItem::makeAction("Remove from Type", kWsRemoveFns[a]));
-            page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", kWsSearchFns[a]));
-            page.items.push_back(MenuItem::makeAction("Show All Type Parts", kWsShowAllFns[a]));
-            if (a == WSA_EXTRA) {
-                page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
-                page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
-                page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
-            }
-            vehicle.pages.push_back(page);
-        }
     }
     {
         MenuPage page;

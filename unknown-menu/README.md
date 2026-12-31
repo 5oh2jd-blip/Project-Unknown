@@ -453,3 +453,7 @@ helper scripts for this game build.
 - The split upgrade pages (PAINT & COLOURS, PERFORMANCE, BODY & WRAPS, WHEELS & TIRES, INTERIOR, LIGHTS & PLATES, EXTRA & SEARCH) are still there.
 - Wearing a Save Garage accessory or jewelry item no longer takes off every other accessory. Only pieces of the same worn slot come off.
 - Save Garage items now try the item's own body first, then the current body, so fewer items go on the wrong body.
+## Version 0.9.56 (new MODS page)
+- VEHICLE has one new MODS page. It holds the vehicle upgrade rows only: Area (Paint, Performance, Body & Wraps, Wheels & Tires, Interior, Lights & Plates, Extra & Search), Type, Colour Group, Part, Part Page, Apply Selected, Remove from Type, Search Type Part by Name, Show All Type Parts, Search Any Part by Name, Any Part Result and Apply Any Part Result.
+- The old MODS page (Mod Type and Type Page) is gone.
+- The split upgrade pages (PAINT & COLOURS, PERFORMANCE, BODY & WRAPS, WHEELS & TIRES, INTERIOR, LIGHTS & PLATES, EXTRA & SEARCH) are gone.
