@@ -494,10 +494,6 @@ constexpr uint64_t kOwnerRecoil = 0x50552D5245434F49ULL;  // "PU-RECOI"
 constexpr uint64_t N_SET_NIGHTVISION = 0x2F40D851A5AE175EULL;
 constexpr uint64_t N_GET_USING_NIGHTVISION = 0x52ABE06D336CE110ULL;
 constexpr uint64_t N_GET_TIMECYCLE_MODIFIER_INDEX = 0x6C1D4C2C58FAC6BDULL;
-constexpr uint64_t N_CLEAR_TIMECYCLE_MODIFIER = 0x29CB6E04F1C0B50DULL;
-constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_STRENGTH = 0x3AB3C0C80248B363ULL;
-constexpr uint64_t N_SET_TIMECYCLE_MODIFIER_BY_HASH = 0xDF6B189FEBC2F881ULL;
-constexpr uint64_t N_ANIMPOSTFX_STOP_ALL = 0xB39B02DE99A9F5F2ULL;
 
 // ---- Globals --------------------------------------------------------------
 HMODULE g_module = nullptr;
@@ -3478,14 +3474,9 @@ void recoilClear() {
 }
 
 void clearEffectState() {
-    if (nativeExists(N_CLEAR_TIMECYCLE_MODIFIER)) callNative<void>(N_CLEAR_TIMECYCLE_MODIFIER);
-    if (nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) callNative<void>(N_SET_TIMECYCLE_MODIFIER_STRENGTH, 1.0f);
-    if (g_effectNightActive) {
-        if (nativeExists(N_SET_NIGHTVISION)) callNative<void>(N_SET_NIGHTVISION, FALSE);
-        // Also stop any old post effect stack so the screen returns to normal.
-        if (nativeExists(N_ANIMPOSTFX_STOP_ALL)) callNative<void>(N_ANIMPOSTFX_STOP_ALL);
-        g_effectNightActive = false;
-    }
+    timecycleClear();
+    if (nativeExists(N_SET_NIGHTVISION)) callNative<void>(N_SET_NIGHTVISION, FALSE);
+    g_effectNightActive = false;
 }
 
 void applyEffect(bool announce) {
@@ -3497,31 +3488,39 @@ void applyEffect(bool announce) {
         if (announce) setStatus("Screen effect: Off.");
         return;
     }
+    // ViceHook holds a game time-cycle look at full strength over the weather
+    // until timecycleClear. It returns FALSE when the game has no such look.
+    static const char* const kMods[][3] = {
+        {nullptr, nullptr, nullptr},
+        {"EquipmentNightVision", nullptr, nullptr},
+        {"drunk", nullptr, nullptr},
+        {"underwater", "uw_tc_mod", nullptr},
+    };
     bool okAny = false;
-    char path[96] = "none";
-    if (idx == 1) {
-        // Only the game's own night vision. The extra post effect stack from
-        // 0.9.24 doubled the filter, so it is not used any more.
-        if (nativeExists(N_SET_NIGHTVISION)) {
-            callNative<void>(N_SET_NIGHTVISION, TRUE);
-            g_effectNightActive = true;
-            okAny = true;
-            std::snprintf(path, sizeof(path), "SET_NIGHTVISION");
-        }
-    } else if (idx == 2 || idx == 3) {
-        const char* modName = (idx == 2) ? "drunk" : "underwater";
-        if (nativeExists(N_SET_TIMECYCLE_MODIFIER_BY_HASH) && nativeExists(N_SET_TIMECYCLE_MODIFIER_STRENGTH)) {
-            callNative<void>(N_SET_TIMECYCLE_MODIFIER_BY_HASH, pu::joaatHash(modName));
-            callNative<void>(N_SET_TIMECYCLE_MODIFIER_STRENGTH, 1.0f);
-            okAny = true;
-            std::snprintf(path, sizeof(path), "timecycle modifier %s", modName);
+    char used[48] = "none";
+    char tried[192] = "";
+    int tpos = 0;
+    if (idx >= 0 && idx < kEffectCount) {
+        for (int i = 0; i < 3; ++i) {
+            const char* modName = kMods[idx][i];
+            if (!modName) break;
+            const uint32_t mod = pu::joaatHash(modName);
+            const BOOL ok = timecycleSet(mod, 1.0f);
+            if (tpos < static_cast<int>(sizeof(tried)) - 40)
+                tpos += std::snprintf(tried + tpos, sizeof(tried) - tpos, " %s=%08X:%d", modName, mod, ok ? 1 : 0);
+            if (ok) {
+                okAny = true;
+                std::snprintf(used, sizeof(used), "%s", modName);
+                break;
+            }
         }
     }
+    if (idx == 1 && okAny) g_effectNightActive = true;
     g_effectApplied = okAny;
     g_effectCheckIndex = idx;
     g_effectCheckAt = GetTickCount64() + 900;
-    char msg[160];
-    std::snprintf(msg, sizeof(msg), "effect: %s via %s %s", kEffectNames[idx], path, okAny ? "ok" : "failed");
+    char msg[320];
+    std::snprintf(msg, sizeof(msg), "effect: %s via timecycle %s ok=%d%s", kEffectNames[idx], used, okAny ? 1 : 0, tried);
     appendLog(msg);
     if (announce) {
         if (okAny) {

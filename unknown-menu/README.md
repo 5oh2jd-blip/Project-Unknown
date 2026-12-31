@@ -400,3 +400,11 @@ helper scripts for this game build.
 - SYSTEM: MAIN is now UI LAYOUT (6 items) and APPEARANCE (6 items), with the UPDATE page unchanged.
 - The CREDITS page now uses the Save Garage link for the Save Garage row, and its rows fit the panel with 8 credits.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.50 (world visions fix)
+- Screen effects in WORLD > POPULATION & FX > Screen Effect now use ViceHook's held time-cycle modifier calls, so Night Vision, Drunk and Underwater stay on and draw correctly.
+- Night Vision now uses the game's own EquipmentNightVision look held at full strength. Drunk uses the game's drunk look. Underwater uses underwater, with uw_tc_mod as a fallback.
+- Turning a screen effect off, changing it, or Reset All Toggles now clears the held time-cycle look and night vision cleanly.
+- The joaat hash helper now lower-cases names like the game does, so mixed-case names such as EquipmentNightVision hash correctly.
+- menu.log now logs the time-cycle name, hash and result for each screen effect try, plus the 900 ms check line.
+- Screen Effect options are Off, Night Vision, Drunk and Underwater.

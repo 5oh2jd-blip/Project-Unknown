@@ -19,7 +19,9 @@ inline uint32_t joaatHash(const char* text) {
     uint32_t h = 0;
     const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
     while (*p) {
-        h += *p++;
+        unsigned char c = *p++;
+        if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c + 32);  // game hashes lower-case names
+        h += c;
         h += h << 10;
         h ^= h >> 6;
     }
