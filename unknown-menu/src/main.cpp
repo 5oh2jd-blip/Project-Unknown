@@ -2988,11 +2988,16 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
         page.items.push_back(MenuItem::makeToggle("Never Drown", &g_neverDrown));
         page.items.push_back(MenuItem::makeToggle("Fast Health Regen", &g_healthRegen));
+        page.items.push_back(MenuItem::makeAction("Heal Player", actHeal));
+        player.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "STEALTH & FOCUS";
         page.items.push_back(MenuItem::makeToggle("Unlimited Focus", &g_focus));
         page.items.push_back(MenuItem::makeAction("Refill Focus", actRefillFocus));
         page.items.push_back(MenuItem::makeToggle("Invisible", &g_invisible));
         page.items.push_back(MenuItem::makeToggle("Freeze Player", &g_freezePlayer));
-        page.items.push_back(MenuItem::makeAction("Heal Player", actHeal));
         page.items.push_back(MenuItem::makeAction("Clean Up", actCleanUp));
         page.items.push_back(MenuItem::makeAction("Armour Vest", actArmour));
         player.pages.push_back(page);
@@ -3057,9 +3062,6 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Random Model (This Group)", actRandomModel));
         page.items.push_back(MenuItem::makeAction("Model by Name...", actModelByName));
         page.items.push_back(MenuItem::makeAction("Play as Nearest NPC", actPlayAsNearestNpc));
-        page.items.push_back(MenuItem::makeChoice("Saved Model Slot", &g_savedModelSlot, kSavedSlotNames, kSavedModelSlotCount));
-        page.items.push_back(MenuItem::makeAction("Save Current Model to Slot", actSaveCurrentModel));
-        page.items.push_back(MenuItem::makeAction("Wear Model from Slot", actWearSavedModel));
         custom.pages.push_back(page);
     }
     {
@@ -3072,10 +3074,23 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Save Nearest Clothes to Slot", actSaveNearestOutfitToSlot));
         page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Clothes", actWearNearestClothes));
         page.items.push_back(MenuItem::makeAction("Restore Original Outfit", actRestoreOriginalOutfit));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "WORN PIECES";
         page.items.push_back(MenuItem::makeAction("Remove Hat, Glasses, Helmet", actRemoveHeadAccessories));
         page.items.push_back(MenuItem::makeAction("Refresh Worn Pieces", actRefreshWorn));
         page.items.push_back(MenuItem::makeDynamicChoice("Worn Piece", &g_wornIndex, wornOptions));
         page.items.push_back(MenuItem::makeAction("Take Off Selected Worn Piece", actRemoveWornPiece));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "SAVED MODELS";
+        page.items.push_back(MenuItem::makeChoice("Saved Model Slot", &g_savedModelSlot, kSavedSlotNames, kSavedModelSlotCount));
+        page.items.push_back(MenuItem::makeAction("Save Current Model to Slot", actSaveCurrentModel));
+        page.items.push_back(MenuItem::makeAction("Wear Model from Slot", actWearSavedModel));
         custom.pages.push_back(page);
     }
     {
@@ -3131,21 +3146,36 @@ void buildMenu() {
 
     MenuCategory combat;
     combat.name = "WEAPON & COMBAT";
-    combat.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
-    combat.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
-    combat.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
-    combat.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
-    combat.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
-    combat.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
-    combat.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
-    combat.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
-    combat.items.push_back(MenuItem::makeToggle("Explosion Gun", &g_explosionGun));
-    combat.items.push_back(MenuItem::makeToggle("Lightning Gun", &g_lightningGun));
-    combat.items.push_back(MenuItem::makeToggle("Teleport Gun", &g_teleportGun));
-    combat.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
-    combat.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
-    combat.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
-    combat.items.push_back(MenuItem::makeToggle("Meleeproof", &g_meleeproof));
+    {
+        MenuPage page;
+        page.name = "WEAPONS";
+        page.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
+        page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
+        page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
+        page.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
+        page.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
+        page.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
+        page.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
+        combat.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "WEAPON EFFECTS";
+        page.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
+        page.items.push_back(MenuItem::makeToggle("Explosion Gun", &g_explosionGun));
+        page.items.push_back(MenuItem::makeToggle("Lightning Gun", &g_lightningGun));
+        page.items.push_back(MenuItem::makeToggle("Teleport Gun", &g_teleportGun));
+        combat.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "DEFENSES";
+        page.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
+        page.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
+        page.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
+        page.items.push_back(MenuItem::makeToggle("Meleeproof", &g_meleeproof));
+        combat.pages.push_back(page);
+    }
     g_menu.push_back(combat);
 
     MenuCategory vehicle;
@@ -3158,6 +3188,11 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Always Clean", &g_alwaysClean));
         page.items.push_back(MenuItem::makeToggle("Vehicle Invisible", &g_vehicleInvisible));
         page.items.push_back(MenuItem::makeToggle("Bulletproof Tyres", &g_bulletproofTyres));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "REPAIR & CLEAN";
         page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
         page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
         page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
@@ -3189,6 +3224,11 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Spawn Random Car", actSpawnRandom));
         page.items.push_back(MenuItem::makeAction("Search Car by Name", actSearchCar));
         page.items.push_back(MenuItem::makeDynamicChoice("Search Result", &g_searchIndex, searchOptions));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "PRESETS & RECENT";
         page.items.push_back(MenuItem::makeToggle("Favorite Current Car", &g_favoriteCurrent));
         page.items.push_back(MenuItem::makeDynamicChoice("Favorite Car", &g_favoriteIndex, favoriteOptions));
         page.items.push_back(MenuItem::makeChoice("Preset Slot", &g_presetSlot, kPresetSlotNames, kPresetCount));
@@ -3211,6 +3251,11 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeChoice("Vehicle Mass", &g_massIndex, kMassNames, kMassCount));
         page.items.push_back(MenuItem::makeChoice("Speed Cap", &g_speedCapIndex, kSpeedCapNames, kSpeedCapCount));
         page.items.push_back(MenuItem::makeChoice("Steering", &g_steerIndex, kSteerNames, kSteerCount));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "STUNTS";
         page.items.push_back(MenuItem::makeAction("Boost Forward", actBoost));
         page.items.push_back(MenuItem::makeAction("Stop Vehicle", actStop));
         page.items.push_back(MenuItem::makeAction("Vehicle Jump", actVJump));
@@ -3224,6 +3269,11 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeChoice("Paint Secondary", &g_paintSecondaryIndex, kPaintNames, kPaintCount));
         page.items.push_back(MenuItem::makeToggle("Police Siren", &g_siren));
         page.items.push_back(MenuItem::makeToggle("Siren Stops Traffic", &g_sirenTraffic));
+        vehicle.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "LIGHTS & FX";
         page.items.push_back(MenuItem::makeToggle("Unlimited Nitrous", &g_nitrous));
         page.items.push_back(MenuItem::makeToggle("Rainbow Paint", &g_rainbowPaint));
         page.items.push_back(MenuItem::makeToggle("High Beams", &g_highBeams));
@@ -3254,54 +3304,84 @@ void buildMenu() {
 
     MenuCategory move;
     move.name = "TELEPORT";
-    move.items.push_back(MenuItem::makeAction("Teleport to Waypoint", actTeleport));
-    move.items.push_back(MenuItem::makeAction("Move Up 3 m", actNudge));
-    move.items.push_back(MenuItem::makeAction("Move Forward 6 m", actTeleportForward));
-    move.items.push_back(MenuItem::makeAction("Teleport to 4000 m", actTeleportSpace));
-    move.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
-    move.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
-    move.items.push_back(MenuItem::makeAction("Teleport to Nearest Road", actTeleportRoad));
-    move.items.push_back(MenuItem::makeAction("Bring Last Vehicle", actBringVehicle));
-    move.items.push_back(MenuItem::makeAction("Teleport to Aim Point (40 m)", actAimTeleport));
-    move.items.push_back(MenuItem::makeAction("Move Up 25 m", actUp25));
-    move.items.push_back(MenuItem::makeAction("Save Position 2", actSavePos2));
-    move.items.push_back(MenuItem::makeAction("Go to Position 2", actGoSavedPos2));
+    {
+        MenuPage page;
+        page.name = "TELEPORT";
+        page.items.push_back(MenuItem::makeAction("Teleport to Waypoint", actTeleport));
+        page.items.push_back(MenuItem::makeAction("Move Up 3 m", actNudge));
+        page.items.push_back(MenuItem::makeAction("Move Forward 6 m", actTeleportForward));
+        page.items.push_back(MenuItem::makeAction("Teleport to 4000 m", actTeleportSpace));
+        page.items.push_back(MenuItem::makeAction("Teleport to Nearest Road", actTeleportRoad));
+        page.items.push_back(MenuItem::makeAction("Bring Last Vehicle", actBringVehicle));
+        page.items.push_back(MenuItem::makeAction("Teleport to Aim Point (40 m)", actAimTeleport));
+        page.items.push_back(MenuItem::makeAction("Move Up 25 m", actUp25));
+        move.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "SAVED POSITIONS";
+        page.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
+        page.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
+        page.items.push_back(MenuItem::makeAction("Save Position 2", actSavePos2));
+        page.items.push_back(MenuItem::makeAction("Go to Position 2", actGoSavedPos2));
+        move.pages.push_back(page);
+    }
     g_menu.push_back(move);
 
     MenuCategory world;
     world.name = "WORLD";
-    world.items.push_back(MenuItem::makeChoice("Weather", &g_weatherIndex, kWeatherNames, kWeatherCount));
-    world.items.push_back(MenuItem::makeChoice("Time", &g_timeIndex, kTimeNames, kTimeCount));
-    world.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
-    world.items.push_back(MenuItem::makeToggle("Freeze Weather", &g_freezeWeather));
-    world.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
-    world.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
-    world.items.push_back(MenuItem::makeToggle("Blackout (No City Lights)", &g_blackout));
-    world.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
-    world.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
-    world.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
-    world.items.push_back(MenuItem::makeChoice("Wind", &g_windIndex, kWindNames, kWindCount));
-    world.items.push_back(MenuItem::makeChoice("Puddles (Wet Roads)", &g_puddleIndex, kPuddleNames, kPuddleCount));
-    world.items.push_back(MenuItem::makeChoice("Ocean Waves", &g_oceanIndex, kOceanNames, kOceanCount));
-    world.items.push_back(MenuItem::makeAction("Clear Area (100 m)", actClearArea));
-    world.items.push_back(MenuItem::makeAction("Clear Nearby Peds", actClearPeds));
-    world.items.push_back(MenuItem::makeAction("Fill Traffic & Peds", actFillPopulation));
-    world.items.push_back(MenuItem::makeAction("Delete All Trains", actDeleteTrains));
-    world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
-    world.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
+    {
+        MenuPage page;
+        page.name = "WEATHER & TIME";
+        page.items.push_back(MenuItem::makeChoice("Weather", &g_weatherIndex, kWeatherNames, kWeatherCount));
+        page.items.push_back(MenuItem::makeChoice("Time", &g_timeIndex, kTimeNames, kTimeCount));
+        page.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
+        page.items.push_back(MenuItem::makeToggle("Freeze Weather", &g_freezeWeather));
+        page.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
+        world.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "ENVIRONMENT";
+        page.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
+        page.items.push_back(MenuItem::makeToggle("Blackout (No City Lights)", &g_blackout));
+        page.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
+        page.items.push_back(MenuItem::makeChoice("Traffic Density", &g_trafficIndex, kDensityNames, kDensityCount));
+        page.items.push_back(MenuItem::makeChoice("Pedestrians", &g_pedsIndex, kDensityNames, kDensityCount));
+        page.items.push_back(MenuItem::makeChoice("Wind", &g_windIndex, kWindNames, kWindCount));
+        page.items.push_back(MenuItem::makeChoice("Puddles (Wet Roads)", &g_puddleIndex, kPuddleNames, kPuddleCount));
+        page.items.push_back(MenuItem::makeChoice("Ocean Waves", &g_oceanIndex, kOceanNames, kOceanCount));
+        world.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "POPULATION & FX";
+        page.items.push_back(MenuItem::makeAction("Clear Area (100 m)", actClearArea));
+        page.items.push_back(MenuItem::makeAction("Clear Nearby Peds", actClearPeds));
+        page.items.push_back(MenuItem::makeAction("Fill Traffic & Peds", actFillPopulation));
+        page.items.push_back(MenuItem::makeAction("Delete All Trains", actDeleteTrains));
+        page.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
+        page.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
+        world.pages.push_back(page);
+    }
     g_menu.push_back(world);
 
     MenuCategory system;
     system.name = "SYSTEM";
     {
         MenuPage page;
-        page.name = "MAIN";
+        page.name = "UI LAYOUT";
         page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
         page.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
         page.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
         page.items.push_back(MenuItem::makeAction("Move Left", actUiLeft));
         page.items.push_back(MenuItem::makeAction("Move Right", actUiRight));
         page.items.push_back(MenuItem::makeAction("Reset Position", actUiResetPos));
+        system.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "APPEARANCE";
         page.items.push_back(MenuItem::makeChoice("Menu Size", &g_uiSizeIndex, kUiSizeNames, kUiSizeCount));
         page.items.push_back(MenuItem::makeChoice("Theme", &g_uiThemeIndex, kUiThemeNames, kUiThemeCount));
         page.items.push_back(MenuItem::makeChoice("Transparency", &g_uiTransparencyIndex, kUiTransparencyNames,

@@ -87,11 +87,11 @@ struct MenuState {
     bool open = false;
     int page = 0;  // 0 = category list, 1 = sub-page list, 2 = items
     int cat = 0;
-    int item[8] = {};
-    int scroll[8] = {};
-    int subSel[8] = {};           // selected sub-page per category
-    int subItem[8][8] = {};       // selected item per sub-page
-    int subScroll[8][8] = {};     // scroll per sub-page
+    int item[16] = {};
+    int scroll[16] = {};
+    int subSel[16] = {};           // selected sub-page per category
+    int subItem[16][16] = {};      // selected item per sub-page
+    int subScroll[16][16] = {};    // scroll per sub-page
 };
 
 namespace ui {

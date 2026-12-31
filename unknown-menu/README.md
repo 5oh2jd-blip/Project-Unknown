@@ -388,3 +388,15 @@ helper scripts for this game build.
 - CREDITS page and GitHub docs now credit Save Garage (NotHGM) with its GitHub link. Save Garage data is used under GPL-3.0.
 - Notes: Save Garage NPC-only pieces may be swapped back to defaults by the game after a save/load, and some NPC-only pieces may not show. Hair removal, outfit backup and Restore Original Outfit are unchanged. Check menu.log lines starting with wear: and savegarage: after a test.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.49 (menu layout batch)
+- Long menu pages are now split into sub-pages so each page has fewer rows and the menu looks cleaner.
+- PLAYER: MAIN is now MAIN (7 items) and STEALTH & FOCUS (6 items).
+- CUSTOMIZATION: MODEL moved saved model actions to a new SAVED MODELS page (3 items), and WARDROBE is now WARDROBE (7 items) and WORN PIECES (4 items).
+- WEAPON & COMBAT is now a paged category: WEAPONS (7 items), WEAPON EFFECTS (4 items) and DEFENSES (4 items).
+- VEHICLE: MAIN is now MAIN (5 items) and REPAIR & CLEAN (6 items); SPAWN is now SPAWN (9 items) and PRESETS & RECENT (9 items); HANDLING is now HANDLING (8 items) and STUNTS (4 items); MODS is now MODS (4 items) and LIGHTS & FX (5 items).
+- TELEPORT is now a paged category: TELEPORT (8 items) and SAVED POSITIONS (4 items).
+- WORLD is now a paged category: WEATHER & TIME (5 items), ENVIRONMENT (8 items) and POPULATION & FX (6 items).
+- SYSTEM: MAIN is now UI LAYOUT (6 items) and APPEARANCE (6 items), with the UPDATE page unchanged.
+- The CREDITS page now uses the Save Garage link for the Save Garage row, and its rows fit the panel with 8 credits.
+- Screen Effect options are unchanged in this version.
