@@ -1584,4 +1584,58 @@ void vehicleInvisibleTick(Entity veh, bool on) {
     s_hidden = true;
 }
 
+// ---- Weapon and combat (hashes from profiles/natives.1.0.2.1.json) ----
+constexpr uint64_t N_IS_PED_SHOOTING = 0x32F80E5ECB9E97D7ULL;
+constexpr uint64_t N_GET_GAMEPLAY_CAM_COORD = 0xF467A691A6ACDFDFULL;
+constexpr uint64_t N_FORCE_LIGHTNING_STRIKE_AT = 0x2E86A683986BCAC8ULL;
+constexpr uint64_t N_SMASH_VEHICLE_WINDOW = 0x6E20D1C36CF323AEULL;
+
+void gunModesTick(Entity ped, bool explosion, bool lightning, bool teleport) {
+    static bool s_wasShooting = false;
+    static ULONGLONG s_next = 0;
+    const bool any = (explosion || lightning || teleport) && exists(ped);
+    if (!any || !nativeExists(N_IS_PED_SHOOTING) || !nativeExists(N_GET_GAMEPLAY_CAM_COORD)) {
+        s_wasShooting = false;
+        return;
+    }
+    const bool shooting = callNative<bool>(N_IS_PED_SHOOTING, ped);
+    const ULONGLONG now = GetTickCount64();
+    if (shooting && !s_wasShooting && now >= s_next) {
+        const Vector3 c = callNative<Vector3>(N_GET_GAMEPLAY_CAM_COORD);
+        const Vector3 f = camForward();
+        constexpr float kRange = 35.0f;
+        const Vector3 at{c.x + f.x * kRange, c.y + f.y * kRange, c.z + f.z * kRange, 0.0f};
+        if (explosion) {
+            if (nativeExists(N_ADD_EXPLOSION)) {
+                callNative<void>(N_ADD_EXPLOSION, at, 0, 0.85f, true, false, 0.25f);
+                logGame("gun: explosion at aim point");
+            }
+        } else if (lightning) {
+            if (nativeExists(N_FORCE_LIGHTNING_STRIKE_AT)) {
+                callNative<void>(N_FORCE_LIGHTNING_STRIKE_AT, at);
+                if (nativeExists(N_FORCE_LIGHTNING_FLASH)) callNative<void>(N_FORCE_LIGHTNING_FLASH);
+                logGame("gun: lightning at aim point");
+            }
+        } else if (teleport) {
+            Entity target = playerVehicle();
+            if (!target.valid()) target = ped;
+            if (exists(target)) {
+                callNative<void>(N_REQUEST_COLLISION_AT_COORD, at);
+                const Vector3 dest{at.x, at.y, at.z + 1.0f, 0.0f};
+                callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, dest, false, false, false, 0.0f);
+                logGame("gun: teleported to aim point");
+            }
+        }
+        s_next = now + 300;
+    }
+    s_wasShooting = shooting;
+}
+
+bool smashVehicleWindows() {
+    Entity veh = playerVehicle();
+    if (!exists(veh) || !nativeExists(N_SMASH_VEHICLE_WINDOW)) return false;
+    for (int i = 0; i < 8; ++i) callNative<void>(N_SMASH_VEHICLE_WINDOW, veh, i);
+    return true;
+}
+
 }  // namespace game

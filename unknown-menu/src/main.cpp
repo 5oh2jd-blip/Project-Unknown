@@ -143,6 +143,9 @@ int g_oceanIndex = 0;
 bool g_explosivePunch = false;
 bool g_airGlide = false;
 bool g_vehicleInvisible = false;
+bool g_explosionGun = false;
+bool g_lightningGun = false;
+bool g_teleportGun = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -677,7 +680,10 @@ void saveSettings() {
                  "ocean=%d\n"
                  "explosive_punch=%d\n"
                  "air_glide=%d\n"
-                 "vehicle_invisible=%d\n",
+                 "vehicle_invisible=%d\n"
+                 "explosion_gun=%d\n"
+                 "lightning_gun=%d\n"
+                 "teleport_gun=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -701,7 +707,8 @@ void saveSettings() {
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex,
                  g_explosiveAmmo ? 1 : 0, g_fireAmmo ? 1 : 0, g_oneHitKill ? 1 : 0, g_highBeams ? 1 : 0,
                  g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex,
-                 g_explosivePunch ? 1 : 0, g_airGlide ? 1 : 0, g_vehicleInvisible ? 1 : 0);
+                 g_explosivePunch ? 1 : 0, g_airGlide ? 1 : 0, g_vehicleInvisible ? 1 : 0,
+                 g_explosionGun ? 1 : 0, g_lightningGun ? 1 : 0, g_teleportGun ? 1 : 0);
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -832,6 +839,9 @@ void loadSettings() {
         else if (std::strcmp(key, "explosive_punch") == 0) g_explosivePunch = value != 0;
         else if (std::strcmp(key, "air_glide") == 0) g_airGlide = value != 0;
         else if (std::strcmp(key, "vehicle_invisible") == 0) g_vehicleInvisible = value != 0;
+        else if (std::strcmp(key, "explosion_gun") == 0) g_explosionGun = value != 0;
+        else if (std::strcmp(key, "lightning_gun") == 0) g_lightningGun = value != 0;
+        else if (std::strcmp(key, "teleport_gun") == 0) g_teleportGun = value != 0;
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
@@ -896,6 +906,10 @@ void actCleanUp() { setStatus(game::clearPedMarks() ? "Blood and wetness cleaned
 void actClearWanted() { setStatus(game::clearWanted() ? "Wanted level cleared." : "No player ped."); }
 
 void actRepair() { setStatus(game::repairVehicle() ? "Vehicle repaired." : "You are not in a vehicle."); }
+
+void actSmashWindows() {
+    setStatus(game::smashVehicleWindows() ? "Window glass smashed." : "You are not in a vehicle.");
+}
 
 void actBoost() { setStatus(game::boostVehicle() ? "Vehicle boosted." : "You are not in a vehicle."); }
 
@@ -1611,6 +1625,7 @@ void actResetToggles() {
     g_airGlide = false;
     if (g_vehicleInvisible) game::vehicleInvisibleTick(veh, false);
     g_vehicleInvisible = false;
+    g_explosionGun = g_lightningGun = g_teleportGun = false;
     g_windIndex = 0;
     game::setWindSpeed(-1.0f);
     g_puddleIndex = 0;
@@ -1645,17 +1660,6 @@ void buildMenu() {
         MenuPage page;
         page.name = "MAIN";
         page.items.push_back(MenuItem::makeToggle("God Mode", &g_god));
-        page.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
-        page.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
-        page.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
-        page.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
-        page.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
-        page.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
-        page.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
-        page.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
-        page.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
-        page.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
-        page.items.push_back(MenuItem::makeToggle("Meleeproof", &g_meleeproof));
         page.items.push_back(MenuItem::makeToggle("No Ragdoll", &g_noRagdoll));
         page.items.push_back(MenuItem::makeToggle("No Vehicle Ejection", &g_noEject));
         page.items.push_back(MenuItem::makeToggle("Unlimited Stamina", &g_stamina));
@@ -1709,12 +1713,30 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "POWERS";
-        page.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
         page.items.push_back(MenuItem::makeToggle("Air Glide (Hold Space)", &g_airGlide));
         page.items.push_back(MenuItem::makeAction("Velocity Dash", actDash));
         player.pages.push_back(page);
     }
     g_menu.push_back(player);
+
+    MenuCategory combat;
+    combat.name = "WEAPON & COMBAT";
+    combat.items.push_back(MenuItem::makeToggle("Infinite Ammo", &g_infiniteAmmo));
+    combat.items.push_back(MenuItem::makeAction("Refill Ammo", actRefillAmmo));
+    combat.items.push_back(MenuItem::makeToggle("No Recoil", &g_noRecoil));
+    combat.items.push_back(MenuItem::makeToggle("No Critical Hits", &g_noCriticalHits));
+    combat.items.push_back(MenuItem::makeToggle("Explosive Ammo", &g_explosiveAmmo));
+    combat.items.push_back(MenuItem::makeToggle("Fire Ammo", &g_fireAmmo));
+    combat.items.push_back(MenuItem::makeToggle("One-Hit Kill", &g_oneHitKill));
+    combat.items.push_back(MenuItem::makeToggle("Explosive Punch", &g_explosivePunch));
+    combat.items.push_back(MenuItem::makeToggle("Explosion Gun", &g_explosionGun));
+    combat.items.push_back(MenuItem::makeToggle("Lightning Gun", &g_lightningGun));
+    combat.items.push_back(MenuItem::makeToggle("Teleport Gun", &g_teleportGun));
+    combat.items.push_back(MenuItem::makeToggle("Bulletproof", &g_bulletproof));
+    combat.items.push_back(MenuItem::makeToggle("Fireproof", &g_fireproof));
+    combat.items.push_back(MenuItem::makeToggle("Explosionproof", &g_explosionproof));
+    combat.items.push_back(MenuItem::makeToggle("Meleeproof", &g_meleeproof));
+    g_menu.push_back(combat);
 
     MenuCategory vehicle;
     vehicle.name = "VEHICLE";
@@ -1729,6 +1751,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Repair Vehicle", actRepair));
         page.items.push_back(MenuItem::makeAction("Flip Upright", actFlip));
         page.items.push_back(MenuItem::makeAction("Fix Tyres", actFixTyres));
+        page.items.push_back(MenuItem::makeAction("Smash All Windows", actSmashWindows));
         page.items.push_back(MenuItem::makeAction("Delete Vehicle", actDeleteVehicle));
         page.items.push_back(MenuItem::makeAction("Remove Tracker", actRemoveTracker));
         vehicle.pages.push_back(page);
@@ -2241,6 +2264,30 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_vehicleInvisible) {
         game::vehicleInvisibleTick(game::playerVehicle(), on);
         setStatus(on ? "Vehicle Invisible on." : "Vehicle Invisible off.");
+    } else if (it.toggle == &g_explosionGun) {
+        if (on) {
+            g_lightningGun = false;
+            g_teleportGun = false;
+            setStatus("Explosion Gun on. Shots blast at the aim point (35 m).");
+        } else {
+            setStatus("Explosion Gun off.");
+        }
+    } else if (it.toggle == &g_lightningGun) {
+        if (on) {
+            g_explosionGun = false;
+            g_teleportGun = false;
+            setStatus("Lightning Gun on. Shots call lightning at the aim point (35 m).");
+        } else {
+            setStatus("Lightning Gun off.");
+        }
+    } else if (it.toggle == &g_teleportGun) {
+        if (on) {
+            g_explosionGun = false;
+            g_lightningGun = false;
+            setStatus("Teleport Gun on. Shots move you to the aim point (35 m).");
+        } else {
+            setStatus("Teleport Gun off.");
+        }
     } else if (it.toggle == &g_favoriteCurrent) {
         const VehClass& c = currentVehicleClass();
         if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
@@ -2762,6 +2809,7 @@ void tickApply() {
     if (!g_state.open && g_explosivePunch) game::explosivePunchTick(ped, true, dt);
     if (!g_state.open) game::airGlideTick(ped, g_airGlide, dt);
     game::vehicleInvisibleTick(tuneVeh, g_vehicleInvisible);
+    if (!g_state.open) game::gunModesTick(ped, g_explosionGun, g_lightningGun, g_teleportGun);
     {
         static Entity s_lockVeh{};
         if (g_lockDoors) {

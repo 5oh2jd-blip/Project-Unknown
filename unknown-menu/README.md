@@ -333,3 +333,11 @@ helper scripts for this game build.
 - New Vehicle > MAIN toggle: Vehicle Invisible hides the car you drive. Turn it off or leave the car to show it again.
 - All new toggles are saved in settings.ini.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.43 (weapon and combat tab)
+- New top-level WEAPON & COMBAT tab. All weapon and combat options moved there from PLAYER > MAIN and PLAYER > POWERS: Infinite Ammo, Refill Ammo, No Recoil, No Critical Hits, Explosive Ammo, Fire Ammo, One-Hit Kill, Explosive Punch, Bulletproof, Fireproof, Explosionproof and Meleeproof.
+- New WEAPON & COMBAT gun modes (only one can be on at a time): Explosion Gun makes each shot blast at the aim point 35 m ahead. Lightning Gun calls a lightning strike at the aim point. Teleport Gun moves you or your car to the aim point.
+- New Vehicle > MAIN action: Smash All Windows breaks the glass on the car you are in.
+- Category names in the category list now shrink to fit if they are long.
+- All new toggles are saved in settings.ini.
+- Screen Effect options are unchanged in this version.

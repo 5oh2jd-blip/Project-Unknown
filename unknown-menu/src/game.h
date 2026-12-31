@@ -127,6 +127,10 @@ bool teleportToNearestRoad();
 bool bringLastVehicle();
 void vehicleInvisibleTick(Entity veh, bool on);
 
+// Batch: weapon and combat.
+void gunModesTick(Entity ped, bool explosion, bool lightning, bool teleport);
+bool smashVehicleWindows();
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

@@ -593,7 +593,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             if (!isCredits) ++rank;
             if (y + catRowBox > footerTop) break;
             const float ty = y + (catRowBox - 0.0125f * S) * 0.5f - 0.0007f * S;
-            text(cats[i].name, rxc + 0.008f * S, ty, 0.0125f * S, selected ? C_TEXT : C_ITEM, 0);
+            textFit(cats[i].name, rxc + 0.008f * S, ty, 0.0125f * S, rw - 0.032f * S,
+                    selected ? C_TEXT : C_ITEM, 0);
             char countBuf[32];
             if (isCredits) std::snprintf(countBuf, sizeof(countBuf), ">");
             else if (!cats[i].pages.empty()) std::snprintf(countBuf, sizeof(countBuf), "%d", static_cast<int>(cats[i].pages.size()));
