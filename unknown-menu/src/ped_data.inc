@@ -990,7 +990,7 @@ inline const PedGroup kPedGroups[] = {
     {"Animals: birds", kPedM343, 72},
     {"Animals: fish", kPedM344, 53},
     {"Animals: reptiles", kPedM345, 28},
-    {"Animals: frogs and toads", kPedM346, 6},
+    {"Animals: frogs & toads", kPedM346, 6},
     {"Animals: crabs", kPedM347, 3},
     {"More characters", kPedM348, 82},
     {"Unnamed (by key)", kPedM349, 218},

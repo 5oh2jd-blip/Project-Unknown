@@ -1604,7 +1604,7 @@ inline const SgItem kSgItems[] = {
     {"Rings Ice #10", 0x5358C372u, 0x44E21C90u, 8, 2},
     {"Tank Top Casual #37", 0x5368A424u, 0x44E21C90u, 0, 1},
     {"Shoes Sneakers #101", 0x5380C99Fu, 0x44E21C90u, 2, 1},
-    {"Motocross gloves, white and dark", 0x53A416EAu, 0x30F6AE8Bu, 3, 1},
+    {"Motocross gloves, white & dark", 0x53A416EAu, 0x30F6AE8Bu, 3, 1},
     {"Tank Top Casual #38", 0x53AB8929u, 0x44E21C90u, 0, 2},
     {"Pants Cargo #27", 0x53BD1D44u, 0x90351576u, 1, 1},
     {"Shorts Swim #14", 0x53C25C12u, 0x44E21C90u, 1, 1},

@@ -564,7 +564,14 @@ void onKey(DWORD key, WORD repeats, BYTE scanCode, BOOL isExtended, BOOL isWithA
     (void)scanCode;
     (void)isExtended;
     (void)isWithAlt;
-    if (isUpNow || wasDownBefore) return;
+    if (isUpNow) return;
+    if (wasDownBefore) {
+        // Let the window's key repeat move through lists while a key is held.
+        if (key == VK_UP || key == VK_DOWN || key == VK_LEFT || key == VK_RIGHT || key == 'W' || key == 'A' || key == 'S' ||
+            key == 'D' || key == VK_PRIOR || key == VK_NEXT)
+            pushKey(key);
+        return;
+    }
     // Pad buttons arrive here too. Use them only as a fallback when getPadState
     // has no pad, so one press is never handled twice.
     if (key >= 0xC3 && key <= 0xD2) {
@@ -1291,7 +1298,7 @@ bool switchPlayerTo(Entity e) {
     for (int i = 0; i < 12 && game::playerPed() != e; ++i) WAIT(0);
     if (game::playerPed() != e) {
         char dbg[128];
-        std::snprintf(dbg, sizeof(dbg), "model: CHANGE_PLAYER_PED returned %d and the ped did not change", said);
+        std::snprintf(dbg, sizeof(dbg), "model: CHANGE_PLAYER_PED returned %d & the ped did not change", said);
         appendLog(dbg);
         return false;
     }
@@ -1598,6 +1605,14 @@ bool wornHasItem(Entity ped, uint32_t item) {
     return false;
 }
 
+const uint32_t kHairPieceCats[] = {0x864B03AEu, 0x7C3689DCu, 0xDCEE8C18u};
+
+bool isHairPieceCat(uint32_t cat) {
+    for (uint32_t c : kHairPieceCats)
+        if (c == cat) return true;
+    return false;
+}
+
 void wearCatalogItem(const CatItem& ci, const char* what) {
     Entity ped = game::playerPed();
     if (!game::exists(ped)) {
@@ -1605,77 +1620,94 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
         return;
     }
     ensureBackupOutfit(ped);
-    if (wornHasItem(ped, ci.key)) {
+    if (game::pedWearsItem(ped, ci.key)) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Already wearing: %s.", shortLabel(ci.name, 50).c_str());
         setStatus(buf);
         return;
     }
-    const uint32_t state = ci.state ? ci.state : 0x44E21C90u;
-    int g = wornBodyGender(ped);
-    if (g < 0) g = ci.gender == 1 ? 1 : 0;
-    if (g > 1) g = 0;
+    // The game's own key builder makes the 12-byte key for this body. Try the body
+    // gender the ped wears now first, then the other one, and the item's own pack then
+    // the game's default pack.
+    const uint32_t packs[2] = {ci.state ? ci.state : 0x44E21C90u, 0};
+    int first = wornBodyGender(ped);
+    if (first < 0) first = ci.gender == 1 ? 1 : (ci.gender == 2 ? 0 : 1);
+    int order[2] = {first, 1 - first};
     uint8_t key[12] = {};
-    std::memcpy(key, &ci.key, 4);
-    std::memcpy(key + 4, &state, 4);
-    key[8] = static_cast<uint8_t>((g << 4) | 1);
-    key[9] = 0x04;
-    key[10] = 0x0F;
-    key[11] = 0xFF;
-    bool ok = pedWornEquip(ped, key) != 0;
-    if (!ok) {
-        // Take off the old piece of the same wardrobe category, then try again.
-        VhWornPiece worn[128] = {};
-        const int n = pedWorn(ped, worn, 128);
-        int removed = 0;
-        for (int i = 0; i < n && i < 128; ++i) {
-            if (!worn[i].item || worn[i].item == ci.key) continue;
-            bool same = false;
-            if (const CatItem* old = findCatalogItem(worn[i].item)) {
-                if (old->category == ci.category && ci.source == 0) same = true;
+    bool haveKey = false;
+    int usedG = first;
+    uint32_t usedPack = packs[0];
+    for (int gi = 0; gi < 2 && !haveKey; ++gi) {
+        for (int pi = 0; pi < 2 && !haveKey; ++pi) {
+            if (pi == 1 && packs[1] == packs[0]) continue;
+            if (game::buildItemKey(ci.key, static_cast<uint32_t>(order[gi]), packs[pi], key)) {
+                haveKey = true;
+                usedG = order[gi];
+                usedPack = packs[pi];
             }
-            if (!same && ci.source == 1) {
-                for (const SgItem& sg : kSgItems) {
-                    if (sg.key == worn[i].item && sg.cat == ci.category) {
-                        same = true;
-                        break;
-                    }
-                }
-            }
-            if (same && pedWornRemove(ped, worn[i].item)) ++removed;
-        }
-        if (removed > 0) {
-            WAIT(0);
-            ok = pedWornEquip(ped, key) != 0;
         }
     }
+    if (!haveKey) {
+        char dbg[160];
+        std::snprintf(dbg, sizeof(dbg), "wear: %s %08X has no key for this body (gender %d)", what, ci.key, first);
+        appendLog(dbg);
+        setStatus("The game has no such item for your body.");
+        return;
+    }
+    // Take off what the new piece replaces: the same wardrobe category, and other hair
+    // for a hair style. The game adds a piece next to what is there.
+    const bool hair = ci.category == 32 || (ci.source == 1 && ci.category == 6);
+    VhWornPiece worn[128] = {};
+    int n = pedWorn(ped, worn, 128);
+    if (n < 0) n = 0;
+    if (n > 128) n = 128;
+    int removed = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!worn[i].item || worn[i].item == ci.key) continue;
+        bool same = false;
+        if (ci.source == 0) {
+            if (const CatItem* old = findCatalogItem(worn[i].item)) same = old->category == ci.category;
+        } else {
+            for (const SgItem& sg : kSgItems) {
+                if (sg.key == worn[i].item) {
+                    same = sg.cat == ci.category;
+                    break;
+                }
+            }
+        }
+        if (hair && isHairPieceCat(worn[i].category)) same = true;
+        if (same && pedWornRemove(ped, worn[i].item)) ++removed;
+    }
+    if (removed > 0) WAIT(0);
+    const bool ok = game::wearItemByKey(ped, key);
     int sameCatRemoved = 0;
     if (ok) {
-        // Other worn pieces in the same game category are replaced by the new one.
         VhWornKey now[128] = {};
-        const int n = pedWornKeys(ped, now, 128);
+        const int m = pedWornKeys(ped, now, 128);
         uint32_t cat = 0;
-        for (int i = 0; i < n && i < 128; ++i) {
+        for (int i = 0; i < m && i < 128; ++i) {
             if (now[i].item == ci.key) {
                 cat = now[i].category;
                 break;
             }
         }
         if (cat) {
-            for (int i = 0; i < n && i < 128; ++i) {
-                if (now[i].item != ci.key && now[i].category == cat && pedWornRemove(ped, now[i].item)) ++sameCatRemoved;
+            for (int i = 0; i < m && i < 128; ++i) {
+                if (now[i].item == ci.key) continue;
+                if ((now[i].category == cat || (hair && isHairPieceCat(now[i].category))) && pedWornRemove(ped, now[i].item))
+                    ++sameCatRemoved;
             }
         }
     }
-    char dbg[200];
-    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X state %08X gender=%u equip=%d sameCatRemoved=%d", what, ci.key, state, g,
-                  ok ? 1 : 0, sameCatRemoved);
+    char dbg[220];
+    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X key %02X%02X%02X%02X g=%d pack=%08X removed=%d worn=%d sameCatRemoved=%d", what,
+                  ci.key, key[8], key[9], key[10], key[11], usedG, usedPack, removed, ok ? 1 : 0, sameCatRemoved);
     appendLog(dbg);
     if (ok) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Put on: %s.", shortLabel(ci.name, 60).c_str());
         setStatus(buf);
-        if (!g_wornPtrs.empty()) rebuildWornList();
+        rebuildWornList();
     } else {
         setStatus("The game could not put that item on.");
     }
@@ -1967,8 +1999,8 @@ void actRemoveHeadAccessories() {
     ensureBackupOutfit(ped);
     callNative<void>(NC_KNOCK_OFF_PED_PROP, ped, false, true, true, true);
     WAIT(0);
-    appendLog("look: knocked off hat, glasses and helmet");
-    setStatus("Hat, glasses and helmet removed.");
+    appendLog("look: knocked off hat, glasses & helmet");
+    setStatus("Hat, glasses & helmet removed.");
 }
 
 void actRefreshWorn() {
@@ -2041,7 +2073,7 @@ void applyClothingSearch(const char* query) {
     rebuildClothPtrs();
     char buf[128];
     if (total == 0) {
-        setStatus(q.empty() ? "No clothes in that category and gender." : "No clothes found with that name. Try another word.");
+        setStatus(q.empty() ? "No clothes in that category & gender." : "No clothes found with that name. Try another word.");
     } else {
         std::snprintf(buf, sizeof(buf), "Clothing matches: %d%s", total, total > 120 ? " (first 120; refine search)" : "");
         setStatus(buf);
@@ -2101,7 +2133,7 @@ void applySgSearch(const char* query) {
     rebuildSgPtrs();
     char buf[128];
     if (total == 0) {
-        setStatus(q.empty() ? "No Save Garage items in that slot and body."
+        setStatus(q.empty() ? "No Save Garage items in that slot & body."
                             : "No Save Garage items found with that name. Try another word.");
     } else {
         std::snprintf(buf, sizeof(buf), "Save Garage matches: %d%s", total, total > 120 ? " (first 120; refine search)" : "");
@@ -2201,9 +2233,17 @@ void actSearchHair() {
 void applyHairSearch(const char* query) { buildHairList(foldText(query ? query : "")); }
 
 void removeHairPieces(Entity ped) {
-    static const uint32_t kHairCats[] = {0x864B03AEu, 0x7C3689DCu, 0xDCEE8C18u, 0x38B84C7Du, 0xCDECC238u, 0x3C31D8BFu};
-    const bool ok = pedWornRemoveCategories(ped, kHairCats, static_cast<int>(sizeof(kHairCats) / sizeof(kHairCats[0]))) != 0;
-    appendLog(ok ? "hair: old hair removed" : "hair: no hair pieces removed");
+    VhWornPiece worn[128] = {};
+    int n = pedWorn(ped, worn, 128);
+    if (n < 0) n = 0;
+    if (n > 128) n = 128;
+    int removed = 0;
+    for (int i = 0; i < n; ++i) {
+        if (worn[i].item && isHairPieceCat(worn[i].category) && pedWornRemove(ped, worn[i].item)) ++removed;
+    }
+    char dbg[64];
+    std::snprintf(dbg, sizeof(dbg), "hair: removed %d piece(s)", removed);
+    appendLog(dbg);
 }
 
 void actWearHairResult() {
@@ -2288,7 +2328,7 @@ void actBodyRestoreAll() {
 // ---- Actions --------------------------------------------------------------
 void actHeal() { setStatus(game::healPlayer() ? "Player healed." : "No player ped."); }
 
-void actCleanUp() { setStatus(game::clearPedMarks() ? "Blood and wetness cleaned." : "No player ped."); }
+void actCleanUp() { setStatus(game::clearPedMarks() ? "Blood & wetness cleaned." : "No player ped."); }
 
 void actClearWanted() { setStatus(game::clearWanted() ? "Wanted level cleared." : "No player ped."); }
 
@@ -2397,7 +2437,7 @@ void actInstallUpdate() {
         setStatus("An update task is already running.");
         return;
     }
-    setStatus("Downloading and installing update...");
+    setStatus("Downloading & installing update...");
 }
 
 void actRefillAmmo() {
@@ -2416,7 +2456,7 @@ void actUnlock() {
 
 void actAutoDrive() {
     setStatus(game::autoDriveToWaypoint(kAutoSpeedVals[g_autoSpeedIndex]) ? "Auto Drive started."
-                                                                        : "Get in a car and set a waypoint.");
+                                                                        : "Get in a car & set a waypoint.");
 }
 
 void actCruise() {
@@ -2931,7 +2971,7 @@ void actBringVehicle() {
 void actDash() {
     Entity ped = game::playerPed();
     if (game::velocityDash(ped)) setStatus("Velocity Dash.");
-    else setStatus("Stand on foot and wait for the dash to recharge.");
+    else setStatus("Stand on foot & wait for the dash to recharge.");
 }
 
 void actSkyLeap() {
@@ -2964,7 +3004,7 @@ void actGravityWell() {
 }
 
 void actFillPopulation() {
-    setStatus(game::fillPopulation() ? "Filled traffic and peds around you."
+    setStatus(game::fillPopulation() ? "Filled traffic & peds around you."
                                      : "Population fill is not available.");
 }
 
@@ -2981,7 +3021,7 @@ void actTeleportSpace() {
 }
 
 void actClearArea() {
-    setStatus(game::clearAreaNearPlayer(100.0f) ? "Cleared traffic and peds within 100 m." : "No player.");
+    setStatus(game::clearAreaNearPlayer(100.0f) ? "Cleared traffic & peds within 100 m." : "No player.");
 }
 
 void actClearPeds() {
@@ -3158,6 +3198,15 @@ std::vector<uint32_t> g_wsAnyParts;
 std::vector<std::string> g_wsAnyLabels;
 std::vector<const char*> g_wsAnyPtrs;
 int g_wsAnyIndex = 0;
+// Paint colours in family groups and part lists in short pages, so no list is long.
+int g_wsColourGroup = 0;
+int g_wsPartPage = 0;
+int g_wsPartPages = 1;
+constexpr int kWsPartsPerPage = 30;
+static const char* const kWsColourGroups[] = {"All Colours", "Blacks & Darks", "Greys", "Whites",       "Reds",
+                                              "Oranges",     "Yellows",       "Greens", "Cyans & Teals", "Blues",
+                                              "Purples",     "Pinks",         "Browns"};
+constexpr int kWsColourGroupCount = static_cast<int>(sizeof(kWsColourGroups) / sizeof(kWsColourGroups[0]));
 
 void wsRebuildPtrs(std::vector<std::string>& labels, std::vector<const char*>& ptrs) {
     ptrs.clear();
@@ -3273,6 +3322,8 @@ void wsInvalidateWorkshop() {
     g_wsPartPtrs.clear();
     g_wsTypeIndex = 0;
     g_wsPartIndex = 0;
+    g_wsPartPage = 0;
+    g_wsPartPages = 1;
     g_wsQuery.clear();
 }
 
@@ -3334,11 +3385,40 @@ void wsEnsureModel() {
     appendLog(buf);
 }
 
+int wsColourGroupOf(uint32_t rgb) {
+    const int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+    int mx = r > g ? r : g;
+    if (b > mx) mx = b;
+    int mn = r < g ? r : g;
+    if (b < mn) mn = b;
+    const float v = mx / 255.0f;
+    const float s = mx > 0 ? static_cast<float>(mx - mn) / static_cast<float>(mx) : 0.0f;
+    if (v < 0.16f) return 1;
+    if (s < 0.12f) return v > 0.78f ? 3 : 2;
+    const float d = static_cast<float>(mx - mn);
+    float h = 0.0f;
+    if (mx == r) h = 60.0f * static_cast<float>(g - b) / d;
+    else if (mx == g) h = 60.0f * static_cast<float>(b - r) / d + 120.0f;
+    else h = 60.0f * static_cast<float>(r - g) / d + 240.0f;
+    if (h < 0.0f) h += 360.0f;
+    if (h >= 15.0f && h < 55.0f && v < 0.62f) return 12;  // brown
+    if (h < 15.0f || h >= 345.0f) return 4;
+    if (h < 45.0f) return 5;
+    if (h < 70.0f) return 6;
+    if (h < 165.0f) return 7;
+    if (h < 200.0f) return 8;
+    if (h < 255.0f) return 9;
+    if (h < 290.0f) return 10;
+    if (h < 345.0f) return 11;
+    return 12;
+}
+
 void wsRebuildParts() {
     g_wsParts.clear();
     g_wsPartSrc.clear();
     g_wsPartLabels.clear();
     g_wsPartPtrs.clear();
+    g_wsPartPages = 1;
     if (g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
         g_wsPartLabels.push_back("(no type selected)");
         wsRebuildPtrs(g_wsPartLabels, g_wsPartPtrs);
@@ -3349,37 +3429,56 @@ void wsRebuildParts() {
     auto keep = [&](const std::string& name) {
         return g_wsQuery.empty() || foldText(name).find(g_wsQuery) != std::string::npos;
     };
+    std::vector<uint32_t> parts, src;
+    std::vector<std::string> labels;
     if (t.kind == WSK_PAINT_SLOT) {
         for (int i = 0; i < kSgColourCount; ++i) {
             std::string nm = kSgColourNames[i];
             if (!keep(nm)) continue;
-            g_wsPartSrc.push_back(static_cast<uint32_t>(i));
-            g_wsPartLabels.push_back(std::move(nm));
+            if (g_wsColourGroup > 0 && wsColourGroupOf(kSgColourRgb[i]) != g_wsColourGroup) continue;
+            src.push_back(static_cast<uint32_t>(i));
+            labels.push_back(std::move(nm));
         }
-        if (g_wsPartLabels.empty()) g_wsPartLabels.push_back("(no matching colours)");
+        if (labels.empty()) labels.push_back("(no matching colours)");
     } else if (t.kind == WSK_PAINT_FINISH) {
         for (int i = 0; i < kSgFinishCount; ++i) {
             std::string nm = kSgFinishes[i].name;
             if (!keep(nm)) continue;
-            g_wsPartSrc.push_back(static_cast<uint32_t>(i));
-            g_wsPartLabels.push_back(std::move(nm));
+            src.push_back(static_cast<uint32_t>(i));
+            labels.push_back(std::move(nm));
         }
-        if (g_wsPartLabels.empty()) g_wsPartLabels.push_back("(no matching paint types)");
+        if (labels.empty()) labels.push_back("(no matching paint types)");
     } else {
         std::vector<uint32_t> all;
         wsCollectSlotParts(t.hash, all);
         for (uint32_t h : all) {
             std::string nm = wsPartName(h);
             if (!keep(nm)) continue;
-            g_wsParts.push_back(h);
-            g_wsPartLabels.push_back(std::move(nm));
+            parts.push_back(h);
+            labels.push_back(std::move(nm));
         }
-        if (g_wsPartLabels.empty())
-            g_wsPartLabels.push_back(all.empty() ? "(no parts for this type)" : "(no matches - show all type parts)");
+        if (labels.empty())
+            labels.push_back(all.empty() ? "(no parts for this type)" : "(no matches - show all type parts)");
+    }
+    const int total = t.kind == WSK_SLOT ? static_cast<int>(parts.size()) : static_cast<int>(src.size());
+    if (total == 0) {
+        g_wsPartLabels = labels;
+        wsRebuildPtrs(g_wsPartLabels, g_wsPartPtrs);
+        g_wsPartIndex = 0;
+        return;
+    }
+    g_wsPartPages = (total + kWsPartsPerPage - 1) / kWsPartsPerPage;
+    if (g_wsPartPage < 0) g_wsPartPage = 0;
+    if (g_wsPartPage >= g_wsPartPages) g_wsPartPage = g_wsPartPages - 1;
+    const int from = g_wsPartPage * kWsPartsPerPage;
+    const int to = from + kWsPartsPerPage < total ? from + kWsPartsPerPage : total;
+    for (int i = from; i < to; ++i) {
+        if (t.kind == WSK_SLOT) g_wsParts.push_back(parts[i]);
+        else g_wsPartSrc.push_back(src[i]);
+        g_wsPartLabels.push_back(labels[i]);
     }
     wsRebuildPtrs(g_wsPartLabels, g_wsPartPtrs);
-    const int count = t.kind == WSK_SLOT ? static_cast<int>(g_wsParts.size()) : static_cast<int>(g_wsPartSrc.size());
-    if (g_wsPartIndex < 0 || g_wsPartIndex >= count) g_wsPartIndex = 0;
+    if (g_wsPartIndex < 0 || g_wsPartIndex >= static_cast<int>(g_wsPartLabels.size())) g_wsPartIndex = 0;
 }
 
 void wsRebuildTypes(bool resetSelection) {
@@ -3392,6 +3491,7 @@ void wsRebuildTypes(bool resetSelection) {
     if (resetSelection) {
         g_wsTypeIndex = 0;
         g_wsPartIndex = 0;
+        g_wsPartPage = 0;
     }
     if (!g_wsHasModel) {
         g_wsTypeLabels.push_back("(get in a vehicle)");
@@ -3501,6 +3601,7 @@ const char* const* wsPartOptions(int* count) {
 void wsAreaChanged() {
     if (g_wsArea < 0 || g_wsArea >= WSA_COUNT) g_wsArea = 0;
     wsEnsureModel();
+    g_wsPartPage = 0;
     wsRebuildTypes(true);
     char buf[160];
     std::snprintf(buf, sizeof(buf), "Mod area: %s (%d types).", kWsAreaNames[g_wsArea],
@@ -3512,6 +3613,7 @@ void wsTypeChanged() {
     wsEnsureWorkshop();
     g_wsQuery.clear();
     g_wsPartIndex = 0;
+    g_wsPartPage = 0;
     if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
         wsRebuildParts();
         setStatus(g_wsHasModel ? "No type selected." : "Get in a vehicle first.");
@@ -3556,7 +3658,7 @@ void wsApplySelected() {
         return;
     }
     if (g_wsTypes.empty() || g_wsTypeIndex < 0 || g_wsTypeIndex >= static_cast<int>(g_wsTypes.size())) {
-        setStatus("Pick a mod area and type first.");
+        setStatus("Pick a mod area & type first.");
         return;
     }
     const WsType t = g_wsTypes[g_wsTypeIndex];
@@ -3625,7 +3727,7 @@ void wsRemoveSelected() {
         return;
     }
     if (t.hash == kWsRimsSlot || t.hash == kWsWheelsSlot) {
-        setStatus("Wheels and rims cannot be removed safely.");
+        setStatus("Wheels & rims cannot be removed safely.");
         return;
     }
     const std::string slot = wsSlotLabel(t.hash);
@@ -3649,6 +3751,7 @@ void wsApplyTypeSearch(const char* query) {
     wsEnsureWorkshop();
     g_wsQuery = foldText(query ? query : "");
     g_wsPartIndex = 0;
+    g_wsPartPage = 0;
     wsRebuildParts();
     const char* tname = (g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size()))
                             ? g_wsTypes[g_wsTypeIndex].name.c_str()
@@ -3674,6 +3777,7 @@ void wsShowAllTypeParts() {
     wsEnsureWorkshop();
     g_wsQuery.clear();
     g_wsPartIndex = 0;
+    g_wsPartPage = 0;
     wsRebuildParts();
     const char* tname = (g_wsTypeIndex >= 0 && g_wsTypeIndex < static_cast<int>(g_wsTypes.size()))
                             ? g_wsTypes[g_wsTypeIndex].name.c_str()
@@ -3760,6 +3864,103 @@ void wsApplyAnyPart() {
     appendLog(buf);
 }
 
+const char* const* wsPartPageOptions(int* count) {
+    static std::vector<std::string> labels;
+    static std::vector<const char*> ptrs;
+    wsEnsureWorkshop();
+    labels.clear();
+    for (int i = 0; i < g_wsPartPages; ++i) {
+        char b[32];
+        std::snprintf(b, sizeof(b), "Page %d/%d", i + 1, g_wsPartPages);
+        labels.push_back(b);
+    }
+    wsRebuildPtrs(labels, ptrs);
+    if (count) *count = static_cast<int>(ptrs.size());
+    return ptrs.data();
+}
+
+void wsPartPageChanged() {
+    wsEnsureWorkshop();
+    if (g_wsPartPage < 0) g_wsPartPage = 0;
+    if (g_wsPartPage >= g_wsPartPages) g_wsPartPage = g_wsPartPages - 1;
+    g_wsPartIndex = 0;
+    wsRebuildParts();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Part page %d of %d.", g_wsPartPage + 1, g_wsPartPages);
+    setStatus(buf);
+}
+
+void wsColourGroupChanged() {
+    if (g_wsColourGroup < 0 || g_wsColourGroup >= kWsColourGroupCount) g_wsColourGroup = 0;
+    g_wsPartPage = 0;
+    g_wsPartIndex = 0;
+    wsRebuildParts();
+    char buf[120];
+    std::snprintf(buf, sizeof(buf), "Colour group: %s (%d colours).", kWsColourGroups[g_wsColourGroup], wsPartCountNow());
+    setStatus(buf);
+}
+
+// Each vehicle upgrade page sets its own area before it reads or changes the workshop.
+void wsUseArea(int a) {
+    if (g_wsArea != a) {
+        g_wsArea = a;
+        g_wsPartPage = 0;
+        g_wsPartIndex = 0;
+    }
+    wsEnsureWorkshop();
+}
+template <int A>
+const char* const* wsTypeOptionsA(int* count) {
+    wsUseArea(A);
+    return wsTypeOptions(count);
+}
+template <int A>
+const char* const* wsPartOptionsA(int* count) {
+    wsUseArea(A);
+    return wsPartOptions(count);
+}
+template <int A>
+const char* const* wsPartPageOptionsA(int* count) {
+    wsUseArea(A);
+    return wsPartPageOptions(count);
+}
+template <int A>
+void wsTypeSearchA() {
+    wsUseArea(A);
+    actWsTypeSearch();
+}
+template <int A>
+void wsShowAllA() {
+    wsUseArea(A);
+    wsShowAllTypeParts();
+}
+template <int A>
+void wsApplyA() {
+    wsUseArea(A);
+    wsApplySelected();
+}
+template <int A>
+void wsRemoveA() {
+    wsUseArea(A);
+    wsRemoveSelected();
+}
+using WsOptFn = const char* const* (*)(int*);
+using WsActFn = void (*)();
+const WsOptFn kWsTypeFns[WSA_COUNT] = {wsTypeOptionsA<0>, wsTypeOptionsA<1>, wsTypeOptionsA<2>, wsTypeOptionsA<3>,
+                                       wsTypeOptionsA<4>, wsTypeOptionsA<5>, wsTypeOptionsA<6>};
+const WsOptFn kWsPartFns[WSA_COUNT] = {wsPartOptionsA<0>, wsPartOptionsA<1>, wsPartOptionsA<2>, wsPartOptionsA<3>,
+                                       wsPartOptionsA<4>, wsPartOptionsA<5>, wsPartOptionsA<6>};
+const WsOptFn kWsPageFns[WSA_COUNT] = {wsPartPageOptionsA<0>, wsPartPageOptionsA<1>, wsPartPageOptionsA<2>, wsPartPageOptionsA<3>,
+                                       wsPartPageOptionsA<4>, wsPartPageOptionsA<5>, wsPartPageOptionsA<6>};
+const WsActFn kWsApplyFns[WSA_COUNT] = {wsApplyA<0>, wsApplyA<1>, wsApplyA<2>, wsApplyA<3>,
+                                        wsApplyA<4>, wsApplyA<5>, wsApplyA<6>};
+const WsActFn kWsRemoveFns[WSA_COUNT] = {wsRemoveA<0>, wsRemoveA<1>, wsRemoveA<2>, wsRemoveA<3>,
+                                         wsRemoveA<4>, wsRemoveA<5>, wsRemoveA<6>};
+const WsActFn kWsSearchFns[WSA_COUNT] = {wsTypeSearchA<0>, wsTypeSearchA<1>, wsTypeSearchA<2>, wsTypeSearchA<3>,
+                                         wsTypeSearchA<4>, wsTypeSearchA<5>, wsTypeSearchA<6>};
+const WsActFn kWsShowAllFns[WSA_COUNT] = {wsShowAllA<0>, wsShowAllA<1>, wsShowAllA<2>, wsShowAllA<3>,
+                                          wsShowAllA<4>, wsShowAllA<5>, wsShowAllA<6>};
+
 // ---- Weapon loadout -------------------------------------------------------
 bool g_wpnBuilt = false;
 
@@ -3844,7 +4045,7 @@ void actGiveSelectedWeapon() {
         setStatus("No weapon selected.");
         return;
     }
-    const bool ok = giveWeapon(ped, w->hash) != FALSE;
+    const bool ok = game::giveWeaponItem(ped, w->hash);
     char dbg[128];
     std::snprintf(dbg, sizeof(dbg), "loadout: give %s (%08X) ok=%d", w->name, w->hash, ok ? 1 : 0);
     appendLog(dbg);
@@ -3913,7 +4114,7 @@ void wpnGiveList(bool currentCategory) {
                 continue;
         }
         ++total;
-        if (giveWeapon(ped, w.hash) != FALSE) ++gave;
+        if (game::giveWeaponItem(ped, w.hash)) ++gave;
         if ((total & 3) == 0) WAIT(0);
     }
     char buf[200];
@@ -4207,19 +4408,27 @@ void buildMenu() {
     MenuCategory vehicle;
     vehicle.name = "VEHICLE";
     {
-        MenuPage page;
-        page.name = "MODS AND PAINT";
-        page.items.push_back(MenuItem::makeDynamicChoice("Mod Area", &g_wsArea, wsAreaOptions));
-        page.items.push_back(MenuItem::makeDynamicChoice("Type", &g_wsTypeIndex, wsTypeOptions));
-        page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, wsPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Selected", wsApplySelected));
-        page.items.push_back(MenuItem::makeAction("Remove from Type", wsRemoveSelected));
-        page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", actWsTypeSearch));
-        page.items.push_back(MenuItem::makeAction("Show All Type Parts", wsShowAllTypeParts));
-        page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
-        page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
-        page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
-        vehicle.pages.push_back(page);
+        static const char* const kWsPageNames[WSA_COUNT] = {"PAINT & COLOURS", "PERFORMANCE", "BODY & WRAPS", "WHEELS & TIRES",
+                                                             "INTERIOR", "LIGHTS & PLATES", "EXTRA & SEARCH"};
+        for (int a = 0; a < WSA_COUNT; ++a) {
+            MenuPage page;
+            page.name = kWsPageNames[a];
+            page.items.push_back(MenuItem::makeDynamicChoice("Type", &g_wsTypeIndex, kWsTypeFns[a]));
+            if (a == WSA_PAINT)
+                page.items.push_back(MenuItem::makeChoice("Colour Group", &g_wsColourGroup, kWsColourGroups, kWsColourGroupCount));
+            page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wsPartIndex, kWsPartFns[a]));
+            page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wsPartPage, kWsPageFns[a]));
+            page.items.push_back(MenuItem::makeAction("Apply Selected", kWsApplyFns[a]));
+            page.items.push_back(MenuItem::makeAction("Remove from Type", kWsRemoveFns[a]));
+            page.items.push_back(MenuItem::makeAction("Search Type Part by Name...", kWsSearchFns[a]));
+            page.items.push_back(MenuItem::makeAction("Show All Type Parts", kWsShowAllFns[a]));
+            if (a == WSA_EXTRA) {
+                page.items.push_back(MenuItem::makeAction("Search Any Part by Name...", actWsAnySearch));
+                page.items.push_back(MenuItem::makeDynamicChoice("Any Part Result", &g_wsAnyIndex, wsAnyPartOptions));
+                page.items.push_back(MenuItem::makeAction("Apply Any Part Result", wsApplyAnyPart));
+            }
+            vehicle.pages.push_back(page);
+        }
     }
     {
         MenuPage page;
@@ -4593,7 +4802,7 @@ void onToggleChanged(const MenuItem& it, bool on) {
             } else {
                 if (hasPed) recoilApply(ped);
                 appendLog("recoil: on");
-                setStatus("No Recoil on. The weapon in your hands gets less spread and recoil.");
+                setStatus("No Recoil on. The weapon in your hands gets less spread & recoil.");
             }
         } else {
             recoilClear();
@@ -4682,7 +4891,7 @@ void onToggleChanged(const MenuItem& it, bool on) {
     } else if (it.toggle == &g_sirenTraffic) {
         if (on) {
             appendLog("traffic_stops: on");
-            setStatus("Siren Stops Traffic on. Cars ahead will give way and stop.");
+            setStatus("Siren Stops Traffic on. Cars ahead will give way & stop.");
         } else {
             sirenTrafficRelease();
             appendLog("traffic_stops: off");
@@ -4869,6 +5078,14 @@ void onToggleChanged(const MenuItem& it, bool on) {
 }
 
 void onChoiceChanged(const MenuItem& it) {
+    if (it.choice == &g_wsPartPage) {
+        wsPartPageChanged();
+        return;
+    }
+    if (it.choice == &g_wsColourGroup) {
+        wsColourGroupChanged();
+        return;
+    }
     if (it.choice == &g_wsArea) {
         wsAreaChanged();
         return;
@@ -5427,8 +5644,13 @@ void processKeys() {
         const int count = static_cast<int>(items->size());
         if (count <= 0) continue;
         if (*sel < 0 || *sel >= count) *sel = 0;
-        if (goUp || goDown) {
-            *sel = (*sel + (goDown ? 1 : count - 1)) % count;
+        if (goUp || goDown || vk == VK_PRIOR || vk == VK_NEXT) {
+            int step = 1;
+            if (vk == VK_PRIOR || vk == VK_NEXT) step = 10;
+            else if (GetAsyncKeyState(VK_SHIFT) & 0x8000) step = 10;
+            const bool down = goDown || vk == VK_NEXT;
+            const int delta = down ? step : -step;
+            *sel = ((*sel + delta) % count + count) % count;
             continue;
         }
         const bool goRight = (vk == VK_RIGHT || vk == 'D');

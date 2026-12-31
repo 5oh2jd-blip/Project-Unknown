@@ -293,7 +293,7 @@ bool installFiles(const std::wstring& extractDir, std::string* msg) {
     const std::wstring oldAsi = g_asiPath + L".old";
     DeleteFileW(oldAsi.c_str());
     if (!MoveFileExW(g_asiPath.c_str(), oldAsi.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        *msg = "Could not rename the old plugin file. Close the game and try again.";
+        *msg = "Could not rename the old plugin file. Close the game & try again.";
         return false;
     }
     // The temp folder is often on C: while the game is on another drive; CopyFileW works across drives.

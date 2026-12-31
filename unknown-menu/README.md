@@ -438,3 +438,11 @@ helper scripts for this game build.
 - Paint area types: Primary, Secondary, Third, Fourth and Fifth Paint Colour with the 669 Save Garage colour names, plus Paint Type (Finish).
 - Paint Type (Finish) now applies all three layer parts of the finish, so paint types work. Colour shift finishes are labelled by their film value.
 - menu.log now writes loadout, body slider and wear lines.
+## Version 0.9.54 (weapon give fix, clothes fix, vehicle pages, shorter lists)
+- Weapons now give through the game's own inventory give (VI_GIVE_ITEM_TO_PED_ASYNC), then go in your hand. Give Selected Weapon, Give All Weapons in Category and Give All Weapons (Full Loadout) use it.
+- Clothing, hair and NPC clothes now build the item key with the game's own key builder, load the asset, then put the piece on with the game's equip command. The old piece of the same category is taken off first.
+- VEHICLE now has one page for each upgrade group: PAINT & COLOURS, PERFORMANCE, BODY & WRAPS, WHEELS & TIRES, INTERIOR, LIGHTS & PLATES and EXTRA & SEARCH. The Mod Area choice is gone.
+- PAINT & COLOURS has a Colour Group choice (Reds, Blues, Greens, Blacks & Darks and so on), so colours are split into short lists.
+- Long part lists are split into Part Page choices of 30 items.
+- Holding an arrow, W, A, S or D key now repeats through lists. Shift + Up/Down and Page Up/Page Down jump 10 rows.
+- Every word and in the menu is now &.

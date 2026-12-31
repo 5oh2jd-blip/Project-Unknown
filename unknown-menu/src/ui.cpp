@@ -696,7 +696,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
                 text(url, rxc + 0.007f * S, y + 0.0134f * S, size, selected ? accent : C_DIM, 0);
                 text(">", rxc + rw - 0.007f * S, y + 0.0090f * S, 0.0092f * S, selected ? accent : C_MUTED, 2);
             }
-            textFit("Select a name and press Enter / A to open the link.", rxc, listTop + 0.272f * S, 0.0068f * S,
+            textFit("Select a name & press Enter / A to open the link.", rxc, listTop + 0.272f * S, 0.0068f * S,
                     rw, C_MUTED, 0);
         } else {
             const std::vector<MenuItem>* items = nullptr;

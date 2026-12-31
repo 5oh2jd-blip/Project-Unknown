@@ -149,6 +149,14 @@ uint32_t vehiclePartInSlot(Entity veh, uint32_t slot);
 bool addPartToVehicle(Entity veh, uint32_t part);
 bool removePartFromVehicle(Entity veh, uint32_t part);
 
+// Batch: clothes through the game's own key builder, and weapon give.  
+bool buildItemKey(uint32_t item, uint32_t gender, uint32_t pack, uint8_t key[12]);
+bool pedWearsItem(Entity ped, uint32_t item);
+bool wearItemByKey(Entity ped, const uint8_t key[12]);
+bool pedHasWeapon(Entity ped, uint32_t hash);
+bool giveWeaponItem(Entity ped, uint32_t hash);
+void equipWeapon(Entity ped, uint32_t hash);
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).
