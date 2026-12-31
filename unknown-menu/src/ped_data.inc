@@ -968,6 +968,7 @@ inline const PedModel kPedM349[] = {
     {"fe1114ef4c817f7e", 0xFE1114EF4C817F7EULL}, {"febbc24bd1b76e05", 0xFEBBC24BD1B76E05ULL},
 };
 
+#include "savegarage_peds.inc"
 inline const PedGroup kPedGroups[] = {
     {"Ambient women", kPedM326, 195},
     {"Ambient men", kPedM327, 222},
@@ -993,6 +994,8 @@ inline const PedGroup kPedGroups[] = {
     {"Animals: crabs", kPedM347, 3},
     {"More characters", kPedM348, 82},
     {"Unnamed (by key)", kPedM349, 218},
+    {"Save Garage cast", kSgPedCast, 33},
+    {"Save Garage characters", kSgPedPeople, 920},
 };
 constexpr int kPedGroupCount = static_cast<int>(sizeof(kPedGroups) / sizeof(kPedGroups[0]));
 

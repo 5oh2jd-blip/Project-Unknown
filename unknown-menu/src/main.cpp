@@ -21,6 +21,7 @@
 #include "real_car_names.inc"
 #include "ped_data.inc"
 #include "wardrobe_data.inc"
+#include "savegarage_data.inc"
 #include "vh.h"
 #include "gameinput.h"
 #include "bank.h"
@@ -37,7 +38,7 @@ int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
 bool g_textMode = false;  // text entry popup
 char g_textBuf[64] = {};
 int g_textLen = 0;
-int g_textKind = 1;  // 1 = model name, 2 = car name search
+int g_textKind = 1;  // 1 = spawn model name, 2 = car search, 3 = ped model, 4 = clothing, 5 = hair, 6 = NPC clothes
 
 namespace {
 
@@ -962,10 +963,12 @@ void loadSettings() {
 // ---- Player customization: model changer, wardrobe, clothing, hair, body ---
 struct CatItem {
     uint32_t key = 0;
+    uint32_t state = 0x44E21C90u;
     std::string id;
     std::string name;
     uint16_t category = 1;
     uint8_t gender = 0;
+    uint8_t source = 0;  // 0 = Kerosene catalogue, 1 = Save Garage
 };
 struct WornEntry {
     uint32_t item = 0;
@@ -1009,6 +1012,16 @@ std::vector<CatItem> g_hairList;
 std::vector<std::string> g_hairLabels;
 std::vector<const char*> g_hairPtrs;
 int g_hairIndex = 0;
+int g_sgCatIndex = 0;
+int g_sgGenderIndex = 0;
+std::string g_sgQuery;
+std::vector<CatItem> g_sgResults;
+std::vector<std::string> g_sgLabels;
+std::vector<const char*> g_sgPtrs;
+int g_sgIndex = 0;
+const char* const kSgCatNames[] = {"All NPC Clothes", "Jewelry & Watches", "Accessories", "Tops", "Bottoms",
+                                   "Shoes", "Underwear", "Full Body", "Other"};
+constexpr int kSgCatCount = static_cast<int>(sizeof(kSgCatNames) / sizeof(kSgCatNames[0]));
 std::vector<WornEntry> g_worn;
 std::vector<std::string> g_wornLabels;
 std::vector<const char*> g_wornPtrs;
@@ -1432,6 +1445,10 @@ void rebuildHairPtrs() {
     g_hairPtrs.clear();
     for (const std::string& s : g_hairLabels) g_hairPtrs.push_back(s.c_str());
 }
+void rebuildSgPtrs() {
+    g_sgPtrs.clear();
+    for (const std::string& s : g_sgLabels) g_sgPtrs.push_back(s.c_str());
+}
 
 const char* const* pedGroupOptions(int* count) {
     static const char* ptrs[kPedGroupCount];
@@ -1474,6 +1491,10 @@ const char* const* hairOptions(int* count) {
     if (count) *count = static_cast<int>(g_hairPtrs.size());
     return g_hairPtrs.data();
 }
+const char* const* sgOptions(int* count) {
+    if (count) *count = static_cast<int>(g_sgPtrs.size());
+    return g_sgPtrs.data();
+}
 
 void ensureBackupOutfit(Entity ped) {
     if (g_haveBackupOutfit) return;
@@ -1506,13 +1527,15 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
         setStatus("Could not start an outfit change.");
         return;
     }
+    const uint32_t state = ci.state ? ci.state : 0x44E21C90u;
+    const uint64_t pair = (static_cast<uint64_t>(state) << 32) | static_cast<uint64_t>(ci.key);
     const bool copied = callNative<bool>(NC_COPY_PED_OUTFIT_TO_COLLECTION, ped, coll);
-    const bool inserted = callNative<bool>(NC_INSERT_OUTFIT_COLLECTION_ITEM, coll, static_cast<uint64_t>(ci.key));
+    const bool inserted = callNative<bool>(NC_INSERT_OUTFIT_COLLECTION_ITEM, coll, pair);
     const bool applied = copied && inserted && outfitApply(ped, static_cast<uint32_t>(coll)) != 0;
     callNative<void>(NC_RELEASE_OUTFIT_COLLECTION, coll);
-    char dbg[160];
-    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X copy=%d insert=%d apply=%d", what, ci.key, copied ? 1 : 0,
-                  inserted ? 1 : 0, applied ? 1 : 0);
+    char dbg[192];
+    std::snprintf(dbg, sizeof(dbg), "wear: %s %08X state %08X copy=%d insert=%d apply=%d", what, ci.key, state,
+                  copied ? 1 : 0, inserted ? 1 : 0, applied ? 1 : 0);
     appendLog(dbg);
     if (applied) {
         char buf[128];
@@ -1541,9 +1564,20 @@ void rebuildWornList() {
             e.category = buf[i].category;
             g_worn.push_back(e);
             const CatItem* name = findCatalogItem(e.item);
+            const char* sgName = nullptr;
+            if (!name) {
+                for (const SgItem& sg : kSgItems) {
+                    if (sg.key == e.item) {
+                        sgName = sg.name;
+                        break;
+                    }
+                }
+            }
             char lbl[128];
             if (name)
                 std::snprintf(lbl, sizeof(lbl), "%s [%.8X]", shortLabel(name->name, 34).c_str(), e.category);
+            else if (sgName)
+                std::snprintf(lbl, sizeof(lbl), "%s [SG %.8X]", shortLabel(sgName, 30).c_str(), e.category);
             else
                 std::snprintf(lbl, sizeof(lbl), "Item %.8X [%.8X]", e.item, e.category);
             g_wornLabels.push_back(lbl);
@@ -1898,6 +1932,77 @@ void actWearClothResult() {
     wearCatalogItem(g_clothResults[g_clothIndex], "clothing");
 }
 
+int sgCatFilter(int idx) {
+    static const int kMap[kSgCatCount] = {-1, 8, 3, 0, 1, 2, 4, 5, 7};
+    if (idx < 0 || idx >= kSgCatCount) return -1;
+    return kMap[idx];
+}
+
+void applySgSearch(const char* query) {
+    const std::string q = foldText(query ? query : "");
+    g_sgIndex = 0;
+    g_sgResults.clear();
+    g_sgLabels.clear();
+    g_sgPtrs.clear();
+    g_sgQuery = q;
+    if (g_sgCatIndex < 0 || g_sgCatIndex >= kSgCatCount) g_sgCatIndex = 0;
+    if (g_sgGenderIndex < 0 || g_sgGenderIndex >= kGenderCount) g_sgGenderIndex = 0;
+    const int cat = sgCatFilter(g_sgCatIndex);
+    int total = 0;
+    for (const SgItem& sg : kSgItems) {
+        if (sg.cat == 6) continue;  // Save Garage hair styles are in the HAIR page
+        if (cat >= 0 && sg.cat != cat) continue;
+        if (g_sgGenderIndex > 0 && sg.body != 0 && sg.body != g_sgGenderIndex) continue;
+        if (!q.empty() && foldText(std::string(sg.name)).find(q) == std::string::npos) continue;
+        ++total;
+        if (g_sgResults.size() >= 120) continue;
+        CatItem ci;
+        ci.key = sg.key;
+        ci.state = sg.state;
+        ci.name = sg.name;
+        ci.category = sg.cat;
+        ci.gender = sg.body;
+        ci.source = 1;
+        ci.id = "Save Garage";
+        g_sgResults.push_back(std::move(ci));
+        std::string label = shortLabel(sg.name, 34);
+        if (sg.body == 1) label += " [M]";
+        else if (sg.body == 2) label += " [W]";
+        g_sgLabels.push_back(label);
+    }
+    rebuildSgPtrs();
+    char buf[128];
+    if (total == 0) {
+        setStatus(q.empty() ? "No Save Garage items in that slot and body."
+                            : "No Save Garage items found with that name. Try another word.");
+    } else {
+        std::snprintf(buf, sizeof(buf), "Save Garage matches: %d%s", total, total > 120 ? " (first 120; refine search)" : "");
+        setStatus(buf);
+    }
+    char dbg[160];
+    std::snprintf(dbg, sizeof(dbg), "savegarage: '%s' slot=%d body=%d -> %d", q.c_str(), g_sgCatIndex, g_sgGenderIndex,
+                  total);
+    appendLog(dbg);
+}
+
+void actListSgClothes() { applySgSearch(""); }
+
+void actSearchSgClothes() {
+    g_textKind = 6;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type part of a Save Garage item name, then press Enter.");
+}
+
+void actWearSgResult() {
+    if (g_sgIndex < 0 || g_sgIndex >= static_cast<int>(g_sgResults.size())) {
+        setStatus("List or search NPC clothes first.");
+        return;
+    }
+    wearCatalogItem(g_sgResults[g_sgIndex], "savegarage");
+}
+
 void buildHairList(const std::string& query) {
     if (!ensureClothingCatalog()) return;
     g_hairIndex = 0;
@@ -1918,6 +2023,26 @@ void buildHairList(const std::string& query) {
         std::string label = shortLabel(ci.name, 34);
         if (ci.gender == 1) label += " [M]";
         else if (ci.gender == 2) label += " [W]";
+        g_hairLabels.push_back(label);
+    }
+    for (const SgItem& sg : kSgItems) {
+        if (sg.cat != 6) continue;
+        if (g_hairGenderIndex > 0 && sg.body != 0 && sg.body != g_hairGenderIndex) continue;
+        if (!query.empty() && foldText(std::string(sg.name)).find(query) == std::string::npos) continue;
+        ++total;
+        CatItem ci;
+        ci.key = sg.key;
+        ci.state = sg.state;
+        ci.name = sg.name;
+        ci.category = 44;
+        ci.gender = sg.body;
+        ci.source = 1;
+        ci.id = "Save Garage";
+        g_hairList.push_back(std::move(ci));
+        std::string label = shortLabel(sg.name, 28);
+        label += " [SG]";
+        if (sg.body == 1) label += " [M]";
+        else if (sg.body == 2) label += " [W]";
         g_hairLabels.push_back(label);
     }
     rebuildHairPtrs();
@@ -2323,6 +2448,11 @@ void actLinkLarp() {
 void actLinkKerosene() {
     openUrl(L"https://github.com/ACDevkit/Kerosene");
     setStatus("Opening Kerosene on GitHub.");
+}
+
+void actLinkSaveGarage() {
+    openUrl(L"https://github.com/NotHGM/save-garage");
+    setStatus("Opening Save Garage on GitHub.");
 }
 
 void actLinkRealCarLogos() {
@@ -2963,6 +3093,18 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "NPC CLOTHES";
+        page.items.push_back(MenuItem::makeChoice("NPC Slot", &g_sgCatIndex, kSgCatNames, kSgCatCount));
+        page.items.push_back(MenuItem::makeChoice("NPC Body", &g_sgGenderIndex, kGenderNames, kGenderCount));
+        page.items.push_back(MenuItem::makeAction("List NPC Clothes (Save Garage)", actListSgClothes));
+        page.items.push_back(MenuItem::makeAction("Search NPC Clothes...", actSearchSgClothes));
+        page.items.push_back(MenuItem::makeDynamicChoice("NPC Item", &g_sgIndex, sgOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected NPC Item", actWearSgResult));
+        page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Full Look", actWearNearestLook));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "HAIR";
         page.items.push_back(MenuItem::makeChoice("Hair Gender", &g_hairGenderIndex, kGenderNames, kGenderCount));
         page.items.push_back(MenuItem::makeAction("List All Hair Styles", actListHair));
@@ -3184,6 +3326,7 @@ void buildMenu() {
     credits.items.push_back(MenuItem::makeAction("ViceHook (0x000NULL)", actLinkViceHook));
     credits.items.push_back(MenuItem::makeAction("Larp More Better", actLinkLarp));
     credits.items.push_back(MenuItem::makeAction("Kerosene (ACDevkit)", actLinkKerosene));
+    credits.items.push_back(MenuItem::makeAction("Save Garage (NotHGM)", actLinkSaveGarage));
     credits.items.push_back(MenuItem::makeAction("Real Car Logos (robin00795)", actLinkRealCarLogos));
     credits.items.push_back(MenuItem::makeAction("Pian45 Studio (Craze font)", actLinkCraze));
     credits.items.push_back(MenuItem::makeAction("Pandeka Foundry (Valty font)", actLinkValty));
@@ -3696,12 +3839,36 @@ void onChoiceChanged(const MenuItem& it) {
         }
         return;
     }
-    if (it.choice == &g_clothIndex || it.choice == &g_hairIndex) {
+    if (it.choice == &g_sgCatIndex) {
+        if (g_sgCatIndex < 0 || g_sgCatIndex >= kSgCatCount) g_sgCatIndex = 0;
+        if (!g_sgQuery.empty() || !g_sgResults.empty()) {
+            applySgSearch(g_sgQuery.c_str());
+        } else {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "NPC slot: %s.", kSgCatNames[g_sgCatIndex]);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_sgGenderIndex) {
+        if (g_sgGenderIndex < 0 || g_sgGenderIndex >= kGenderCount) g_sgGenderIndex = 0;
+        if (!g_sgQuery.empty() || !g_sgResults.empty()) {
+            applySgSearch(g_sgQuery.c_str());
+        } else {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "NPC body: %s.", kGenderNames[g_sgGenderIndex]);
+            setStatus(buf);
+        }
+        return;
+    }
+    if (it.choice == &g_clothIndex || it.choice == &g_hairIndex || it.choice == &g_sgIndex) {
         const char* label = "";
         if (it.choice == &g_clothIndex && g_clothIndex >= 0 && g_clothIndex < static_cast<int>(g_clothLabels.size()))
             label = g_clothLabels[g_clothIndex].c_str();
         if (it.choice == &g_hairIndex && g_hairIndex >= 0 && g_hairIndex < static_cast<int>(g_hairLabels.size()))
             label = g_hairLabels[g_hairIndex].c_str();
+        if (it.choice == &g_sgIndex && g_sgIndex >= 0 && g_sgIndex < static_cast<int>(g_sgLabels.size()))
+            label = g_sgLabels[g_sgIndex].c_str();
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Selected: %s.", label);
         setStatus(buf);
@@ -3956,6 +4123,10 @@ void useItem(MenuItem& it, int adjust) {
             actWearHairResult();
             return;
         }
+        if (adjust == 0 && it.choice == &g_sgIndex) {
+            actWearSgResult();
+            return;
+        }
         if (adjust == 0 && it.choice == &g_vehicleIndex) {
             actSpawn();  // Enter / A on Car spawns the shown car
             return;
@@ -4020,6 +4191,8 @@ void processKeys() {
                         applyClothingSearch(typed);
                     else if (g_textKind == 5)
                         applyHairSearch(typed);
+                    else if (g_textKind == 6)
+                        applySgSearch(typed);
                     else
                         spawnModelNow(typed, typed);
                 }
@@ -4029,7 +4202,7 @@ void processKeys() {
             if (vk >= 'A' && vk <= 'Z') c = static_cast<char>(vk - 'A' + 'a');
             else if (vk >= '0' && vk <= '9') c = static_cast<char>(vk);
             else if (vk == '_') c = '_';
-            else if (vk == VK_SPACE && (g_textKind == 2 || g_textKind == 4 || g_textKind == 5)) c = ' ';
+            else if (vk == VK_SPACE && (g_textKind == 2 || g_textKind == 4 || g_textKind == 5 || g_textKind == 6)) c = ' ';
             if (c && g_textLen < 47) {
                 g_textBuf[g_textLen++] = c;
                 g_textBuf[g_textLen] = '\0';

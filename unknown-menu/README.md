@@ -378,3 +378,13 @@ helper scripts for this game build.
 - BODY: Refresh Body Controls, Body Control choice, Increase Selected (+0.25), Decrease Selected (-0.25), Reset Selected to 0 and Restore All Body Controls.
 - Notes: outfit slots and the original-look backup are kept for the game session only. Saved model slots are kept in settings.ini. Clothing and hair names, categories and genders come from the Kerosene wardrobe catalogue by ACDevkit (MIT License).
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.48 (Save Garage batch)
+- New CUSTOMIZATION page NPC CLOTHES with Save Garage data: NPC Slot filter (All NPC Clothes, Jewelry & Watches, Accessories, Tops, Bottoms, Shoes, Underwear, Full Body, Other), NPC Body filter, List NPC Clothes (Save Garage), Search NPC Clothes..., NPC Item choice and Wear Selected NPC Item. The list has 4822 NPC clothing, jewelry, watch, bracelet, chain and accessory items with readable names, body tags and item hashes.
+- Added Save Garage named chains (Kodak Black's Chain, Roxy's Chain (Silver and Gold), Sexyy Red's Chain, Boobie Ike's Chain, Raymond's Chain, The Hunt Necklace) and Save Garage try-on watches and necklaces (Crowex Ambassador, Submerge and Octane, Riviere necklace).
+- HAIR page now also lists 68 Save Garage NPC hair styles: NPC-only locs, twists, braids and cornrows, plus named character hair such as Mandy, Vicki, Valentina and Sexyy Red. Save Garage hair styles wear with their own item state.
+- MODEL page group list now has 26 groups: Save Garage cast (33 named story characters) and Save Garage characters (920 named NPC models).
+- Item state fix: clothing, jewelry and hair are now put on with their full item+state pair (base state 0x44E21C90 and other item states), so items with non-base states show correctly.
+- CREDITS page and GitHub docs now credit Save Garage (NotHGM) with its GitHub link. Save Garage data is used under GPL-3.0.
+- Notes: Save Garage NPC-only pieces may be swapped back to defaults by the game after a save/load, and some NPC-only pieces may not show. Hair removal, outfit backup and Restore Original Outfit are unchanged. Check menu.log lines starting with wear: and savegarage: after a test.
+- Screen Effect options are unchanged in this version.
