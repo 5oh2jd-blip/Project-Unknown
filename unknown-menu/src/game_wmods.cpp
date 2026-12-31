@@ -91,6 +91,7 @@ const AddSig kAddSigs[] = {
     {uint32_t(kAddValidate), {0x48, 0x83, 0xEC, 0x28, 0x89, 0xCA, 0xB1, 0x01, 0xE8, 0xA3, 0x13, 0x01}},
     {uint32_t(kAddThread), {0x45, 0x33, 0xC0, 0x33, 0xC9, 0x41, 0x8D, 0x50, 0x02, 0xE9, 0x52, 0x1B}},
     {uint32_t(kAddSubmit), {0xE9, 0xAB, 0x3A, 0x2D, 0xFC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
+    {0x01B111B0, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x18, 0x02, 0x00, 0x00}},
     {uint32_t(kAddDestroy), {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48}},
     {uint32_t(kAddLock), {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28}},
     {uint32_t(kAddUnlock), {0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A, 0x49, 0xB8, 0x00, 0x00}},
@@ -287,6 +288,13 @@ int addItemTo(Entity ped, uint32_t item, const uint64_t parent[2], uint32_t slot
             const int64_t fits = *reinterpret_cast<const int64_t*>(slot + 0x20);
             ++seen;
             const bool mine = (owner[0] == want[0] && owner[1] == want[1]) || (owner[0] == parent[0] && owner[1] == parent[1]);
+            {
+                char line[160];
+                std::snprintf(line, sizeof(line), "wmods: slot %u for %08X: owner %016llX%016llX type %08X fits %lld%s", k, item,
+                              static_cast<unsigned long long>(owner[0]), static_cast<unsigned long long>(owner[1]), id,
+                              static_cast<long long>(fits), mine ? " (the one asked for)" : "");
+                logText(line);
+            }
             if (!id || (slotType && id != slotType)) continue;
             if (slotId || !mine) continue;
             std::memcpy(slotCopy, slot, kSlotSize);
@@ -725,6 +733,20 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
             owner[0] = pick->guid[0];
             owner[1] = pick->guid[1];
             base = pick;
+        } else if (n > 0) {
+            // The game offers the slot on an owner this gun does not list: the log says which, for a report.
+            char line[420];
+            std::snprintf(line, sizeof(line), "wmods: %08X slot %08X: no offered owner is on gun %016llX%016llX (want part %08X)",
+                          part, slot, static_cast<unsigned long long>(g.guid[0]),
+                          static_cast<unsigned long long>(g.guid[1]), base ? base->item : 0);
+            logText(line);
+            for (int i = 0; i < n; ++i) {
+                char b[160];
+                std::snprintf(b, sizeof(b), "wmods:   offered %016llX%016llX type %08X fits %lld",
+                              static_cast<unsigned long long>(offers[i].guid[0]), static_cast<unsigned long long>(offers[i].guid[1]),
+                              offers[i].slot, static_cast<long long>(offers[i].fits));
+                logText(b);
+            }
         }
     }
     Found f;
@@ -750,9 +772,10 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
     if (!have) {
         int offered = 0;
         int r = addItemTo(ped, part, owner, slot, &offered);
-        // Its slot full (6), or the booking not taken (3): the add request names the
-        // owner and slot (Maxello1's PR #122) & the fitting below takes the old one off.
-        if ((r == 6 || r == 3) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
+        // Its slot full (6), the booking not taken (3), or the slot search offering no slot of this
+        // owner (5): the add request names the owner and slot (Maxello1's PR #122) & the fitting below
+        // takes the old one off.
+        if ((r == 6 || r == 3 || r == 5) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
         // A unique variant's base part is on, which takes no parts: the standard base
         // goes back on (the variant comes off) & the part goes on that.
         if (r == 5 && !onGun && base) {
@@ -771,7 +794,7 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
                 owner[0] = stdBase->guid[0];
                 owner[1] = stdBase->guid[1];
                 r = addItemTo(ped, part, owner, slot, &offered);
-                if ((r == 6 || r == 3) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
+                if ((r == 6 || r == 3 || r == 5) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
                 char b2[96];
                 std::snprintf(b2, sizeof(b2), "the variant %08X came off for the standard base; ", base->item);
                 steps = b2;

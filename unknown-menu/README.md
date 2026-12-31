@@ -465,3 +465,6 @@ helper scripts for this game build.
 - Weapon customization fixes the 1.0.2.1 byte check to accept the larp launcher's patched routine entries (larp.exe puts a jump at one entry). Before this, the feature switched itself off at start.
 - CUSTOMIZE WEAPON now lists only the weapon in your hands & the weapons in your current loadout. The Weapon Category & all-weapon list are gone from this page.
 - A weapon you give from LOADOUT now gets its base part, so its parts can show.
+## Version 0.9.59 (weapon customization: add request fallback)
+- Weapon customization now falls back to the game's add request with the owner and slot named when the slot search offers no slot of the gun's base part. Before this, that booking failed with "no slot for this part".
+- Weapon customization now writes each offered slot (owner, type, room) to menu.log, so a failed booking says why.
