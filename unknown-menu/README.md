@@ -341,3 +341,9 @@ helper scripts for this game build.
 - Category names in the category list now shrink to fit if they are long.
 - All new toggles are saved in settings.ini.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.44 (dependency check and SDK update)
+- Updated the bundled ViceHook SDK headers to 0.38.1 (was 0.33.0) and rebuilt the plugin. No menu options changed.
+- Checked the menu's upstream projects: VISE 1.2.2, Larp More Better 0.9.1 and Real Car Logos 2.3 are already the latest releases. Kerosene has 0.15.5-alpha; it is not part of this menu (credit link only).
+- The VISE 1.2.2 bundle pins ViceHook 0.34.0 at runtime, so the game's ViceHook.dll was left as installed.
+- Screen Effect options are unchanged in this version.
