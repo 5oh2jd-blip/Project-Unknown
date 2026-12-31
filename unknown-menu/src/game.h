@@ -131,6 +131,13 @@ void vehicleInvisibleTick(Entity veh, bool on);
 void gunModesTick(Entity ped, bool explosion, bool lightning, bool teleport);
 bool smashVehicleWindows();
 
+// Batch: gravity, weather and traffic extras.
+void zeroGravityTick(Entity ped, bool on, float dt);
+bool spawnGravityWell();
+void clearGravityWell();
+void setWeatherFrozen(bool on);
+bool fillPopulation();
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

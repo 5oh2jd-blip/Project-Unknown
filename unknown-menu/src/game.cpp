@@ -1247,7 +1247,10 @@ void applyDensity(float trafficMult, float pedMult) {
     constexpr uint64_t N_PED_DENSITY = 0x20E10293D13ADD21ULL;
     constexpr uint64_t N_SCENARIO_PED_DENSITY = 0x5E3FC76785AA9EBCULL;
     constexpr uint64_t N_AMBIENT_PED_DENSITY = 0x1DF591DA54F2AAC0ULL;
+    constexpr uint64_t N_VEH_DENSITY_CAP = 0x5500241FDEFFE663ULL;
     if (trafficMult >= 0.0f) {
+        // Values above 1.0 are clamped by the game unless the persistent cap is raised first.
+        if (nativeExists(N_VEH_DENSITY_CAP)) callNative<void>(N_VEH_DENSITY_CAP, trafficMult > 1.0f ? trafficMult : 1.0f);
         if (nativeExists(N_VEH_DENSITY)) callNative<void>(N_VEH_DENSITY, trafficMult);
         if (nativeExists(N_RAND_VEH_DENSITY)) callNative<void>(N_RAND_VEH_DENSITY, trafficMult);
         if (nativeExists(N_PARKED_DENSITY)) callNative<void>(N_PARKED_DENSITY, trafficMult);
@@ -1636,6 +1639,103 @@ bool smashVehicleWindows() {
     if (!exists(veh) || !nativeExists(N_SMASH_VEHICLE_WINDOW)) return false;
     for (int i = 0; i < 8; ++i) callNative<void>(N_SMASH_VEHICLE_WINDOW, veh, i);
     return true;
+}
+
+// ---- Gravity, weather and traffic extras (hashes from profiles/natives.1.0.2.1.json) ----
+constexpr uint64_t N_SET_ENTITY_HAS_GRAVITY = 0x5EF7C058F31248D7ULL;
+constexpr uint64_t N_SET_VEHICLE_GRAVITY = 0x588ADBCC60B33179ULL;
+constexpr uint64_t N_CREATE_GRAVITY_WELL = 0xCF8DF71A16CBEA4CULL;
+constexpr uint64_t N_DELETE_GRAVITY_WELL = 0xB43F5E0F3C2A7E5CULL;
+constexpr uint64_t N_SET_WEATHER_FROZEN = 0x247EEB5028B53208ULL;
+constexpr uint64_t N_INSTANTLY_FILL_PED_POP = 0xF06B837EB8A6338CULL;
+constexpr uint64_t N_INSTANTLY_FILL_VEH_POP = 0xCFD94ED0E00FF24BULL;
+
+void zeroGravityTick(Entity ped, bool on, float dt) {
+    if (!exists(ped)) return;
+    Entity veh = playerVehicle();
+    static Entity s_ped{}, s_veh{};
+    static bool s_active = false;
+    if (!on) {
+        if (s_active) {
+            if (exists(s_ped) && nativeExists(N_SET_ENTITY_HAS_GRAVITY))
+                callNative<void>(N_SET_ENTITY_HAS_GRAVITY, s_ped, true);
+            if (exists(s_veh) && nativeExists(N_SET_VEHICLE_GRAVITY))
+                callNative<void>(N_SET_VEHICLE_GRAVITY, s_veh, true);
+            if (ped != s_ped && nativeExists(N_SET_ENTITY_HAS_GRAVITY))
+                callNative<void>(N_SET_ENTITY_HAS_GRAVITY, ped, true);
+            if (exists(veh) && veh != s_veh && nativeExists(N_SET_VEHICLE_GRAVITY))
+                callNative<void>(N_SET_VEHICLE_GRAVITY, veh, true);
+        }
+        s_active = false;
+        s_ped = {};
+        s_veh = {};
+        return;
+    }
+    if (!nativeExists(N_SET_ENTITY_HAS_GRAVITY)) return;
+    if (exists(s_ped) && s_ped != ped) callNative<void>(N_SET_ENTITY_HAS_GRAVITY, s_ped, true);
+    callNative<void>(N_SET_ENTITY_HAS_GRAVITY, ped, false);
+    s_ped = ped;
+    if (exists(s_veh) && s_veh != veh && nativeExists(N_SET_VEHICLE_GRAVITY))
+        callNative<void>(N_SET_VEHICLE_GRAVITY, s_veh, true);
+    if (exists(veh)) {
+        if (nativeExists(N_SET_VEHICLE_GRAVITY)) callNative<void>(N_SET_VEHICLE_GRAVITY, veh, false);
+        s_veh = veh;
+    } else {
+        s_veh = {};
+        if (keyIsDown(VK_SPACE)) {
+            const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+            float vz = v.z + 12.0f * dt;
+            if (vz < 2.5f) vz = 2.5f;
+            if (vz > 8.5f) vz = 8.5f;
+            const Vector3 nv{v.x, v.y, vz, 0.0f};
+            callNative<void>(N_SET_ENTITY_VELOCITY, ped, nv);
+        }
+    }
+    s_active = true;
+}
+
+int32_t g_lastGravityWellId = -1;
+
+bool spawnGravityWell() {
+    Entity ped = playerPed();
+    if (!exists(ped) || !nativeExists(N_CREATE_GRAVITY_WELL)) return false;
+    clearGravityWell();
+    Vector3 o = coords(ped);
+    if (nativeExists(N_GET_GAMEPLAY_CAM_COORD)) o = callNative<Vector3>(N_GET_GAMEPLAY_CAM_COORD);
+    const Vector3 f = camForward();
+    const float wx = o.x + f.x * 14.0f;
+    const float wy = o.y + f.y * 14.0f;
+    const float wz = o.z + f.z * 14.0f + 1.0f;
+    const int32_t id = callNative<int32_t>(N_CREATE_GRAVITY_WELL, static_cast<int32_t>(0), ped, wx, wy, wz, 28.0f,
+                                          65.0f, 6.0f, true);
+    if (id < 0) return false;
+    g_lastGravityWellId = id;
+    logGame("gravity: well spawned");
+    return true;
+}
+
+void clearGravityWell() {
+    if (g_lastGravityWellId >= 0 && nativeExists(N_DELETE_GRAVITY_WELL)) {
+        callNative<void>(N_DELETE_GRAVITY_WELL, static_cast<int32_t>(0), g_lastGravityWellId);
+        g_lastGravityWellId = -1;
+    }
+}
+
+void setWeatherFrozen(bool on) {
+    if (nativeExists(N_SET_WEATHER_FROZEN)) callNative<void>(N_SET_WEATHER_FROZEN, on);
+}
+
+bool fillPopulation() {
+    bool ok = false;
+    if (nativeExists(N_INSTANTLY_FILL_VEH_POP)) {
+        callNative<void>(N_INSTANTLY_FILL_VEH_POP);
+        ok = true;
+    }
+    if (nativeExists(N_INSTANTLY_FILL_PED_POP)) {
+        callNative<void>(N_INSTANTLY_FILL_PED_POP);
+        ok = true;
+    }
+    return ok;
 }
 
 }  // namespace game

@@ -146,6 +146,8 @@ bool g_vehicleInvisible = false;
 bool g_explosionGun = false;
 bool g_lightningGun = false;
 bool g_teleportGun = false;
+bool g_zeroGravity = false;
+bool g_freezeWeather = false;
 Entity g_trafficVeh{};
 bool g_hasSavedPos = false;
 float g_savedPosX = 0.0f, g_savedPosY = 0.0f, g_savedPosZ = 0.0f;
@@ -393,9 +395,9 @@ constexpr int kTimeCount = static_cast<int>(sizeof(kTimeNames) / sizeof(kTimeNam
 const char* const kGravityNames[] = {"Normal", "Low", "Very Low", "None"};
 constexpr int kGravityCount = 4;
 
-const char* const kDensityNames[] = {"None", "x0.25", "x0.5", "x0.75", "Normal", "x1.5", "x2"};
-const float kDensityVals[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
-constexpr int kDensityCount = 7;
+const char* const kDensityNames[] = {"None", "x0.25", "x0.5", "x0.75", "Normal", "x1.5", "x2", "x3"};
+const float kDensityVals[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f};
+constexpr int kDensityCount = 8;
 
 const char* const kSpeedUnitNames[] = {"KM/H", "MPH", "M/S"};
 constexpr int kSpeedUnitCount = 3;
@@ -683,7 +685,9 @@ void saveSettings() {
                  "vehicle_invisible=%d\n"
                  "explosion_gun=%d\n"
                  "lightning_gun=%d\n"
-                 "teleport_gun=%d\n",
+                 "teleport_gun=%d\n"
+                 "zero_gravity=%d\n"
+                 "freeze_weather=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -708,7 +712,8 @@ void saveSettings() {
                  g_explosiveAmmo ? 1 : 0, g_fireAmmo ? 1 : 0, g_oneHitKill ? 1 : 0, g_highBeams ? 1 : 0,
                  g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex,
                  g_explosivePunch ? 1 : 0, g_airGlide ? 1 : 0, g_vehicleInvisible ? 1 : 0,
-                 g_explosionGun ? 1 : 0, g_lightningGun ? 1 : 0, g_teleportGun ? 1 : 0);
+                 g_explosionGun ? 1 : 0, g_lightningGun ? 1 : 0, g_teleportGun ? 1 : 0,
+                 g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0);
     for (size_t i = 0; i < g_history.size(); ++i)
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
@@ -842,6 +847,8 @@ void loadSettings() {
         else if (std::strcmp(key, "explosion_gun") == 0) g_explosionGun = value != 0;
         else if (std::strcmp(key, "lightning_gun") == 0) g_lightningGun = value != 0;
         else if (std::strcmp(key, "teleport_gun") == 0) g_teleportGun = value != 0;
+        else if (std::strcmp(key, "zero_gravity") == 0) g_zeroGravity = value != 0;
+        else if (std::strcmp(key, "freeze_weather") == 0) g_freezeWeather = value != 0;
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
@@ -1517,6 +1524,15 @@ void actDash() {
     else setStatus("Stand on foot and wait for the dash to recharge.");
 }
 
+void actGravityWell() {
+    setStatus(game::spawnGravityWell() ? "Gravity well placed 14 m ahead." : "Gravity well is not available.");
+}
+
+void actFillPopulation() {
+    setStatus(game::fillPopulation() ? "Filled traffic and peds around you."
+                                     : "Population fill is not available.");
+}
+
 void actTeleportSpace() {
     Entity target = game::playerVehicle();
     if (!game::exists(target)) target = game::playerPed();
@@ -1626,6 +1642,11 @@ void actResetToggles() {
     if (g_vehicleInvisible) game::vehicleInvisibleTick(veh, false);
     g_vehicleInvisible = false;
     g_explosionGun = g_lightningGun = g_teleportGun = false;
+    if (g_zeroGravity) game::zeroGravityTick(ped, false, 0.0f);
+    g_zeroGravity = false;
+    game::clearGravityWell();
+    if (g_freezeWeather) game::setWeatherFrozen(false);
+    g_freezeWeather = false;
     g_windIndex = 0;
     game::setWindSpeed(-1.0f);
     g_puddleIndex = 0;
@@ -1715,6 +1736,8 @@ void buildMenu() {
         page.name = "POWERS";
         page.items.push_back(MenuItem::makeToggle("Air Glide (Hold Space)", &g_airGlide));
         page.items.push_back(MenuItem::makeAction("Velocity Dash", actDash));
+        page.items.push_back(MenuItem::makeToggle("Zero Gravity (Hold Space)", &g_zeroGravity));
+        page.items.push_back(MenuItem::makeAction("Gravity Well", actGravityWell));
         player.pages.push_back(page);
     }
     g_menu.push_back(player);
@@ -1859,6 +1882,7 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeChoice("Weather", &g_weatherIndex, kWeatherNames, kWeatherCount));
     world.items.push_back(MenuItem::makeChoice("Time", &g_timeIndex, kTimeNames, kTimeCount));
     world.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
+    world.items.push_back(MenuItem::makeToggle("Freeze Weather", &g_freezeWeather));
     world.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
     world.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
     world.items.push_back(MenuItem::makeToggle("Blackout (No City Lights)", &g_blackout));
@@ -1870,6 +1894,7 @@ void buildMenu() {
     world.items.push_back(MenuItem::makeChoice("Ocean Waves", &g_oceanIndex, kOceanNames, kOceanCount));
     world.items.push_back(MenuItem::makeAction("Clear Area (100 m)", actClearArea));
     world.items.push_back(MenuItem::makeAction("Clear Nearby Peds", actClearPeds));
+    world.items.push_back(MenuItem::makeAction("Fill Traffic & Peds", actFillPopulation));
     world.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
     world.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
     g_menu.push_back(world);
@@ -2288,6 +2313,12 @@ void onToggleChanged(const MenuItem& it, bool on) {
         } else {
             setStatus("Teleport Gun off.");
         }
+    } else if (it.toggle == &g_zeroGravity) {
+        if (!on) game::zeroGravityTick(game::playerPed(), false, 0.0f);
+        setStatus(on ? "Zero Gravity on. Hold Space on foot to float up." : "Zero Gravity off.");
+    } else if (it.toggle == &g_freezeWeather) {
+        game::setWeatherFrozen(on);
+        setStatus(on ? "Weather frozen." : "Weather can change again.");
     } else if (it.toggle == &g_favoriteCurrent) {
         const VehClass& c = currentVehicleClass();
         if (g_vehicleIndex < 0 || g_vehicleIndex >= c.count) {
@@ -2334,6 +2365,7 @@ void onChoiceChanged(const MenuItem& it) {
     if (it.choice == &g_weatherIndex) {
         const char* name = kWeatherNames[g_weatherIndex];
         game::setWeather(name);
+        if (g_freezeWeather) game::setWeatherFrozen(true);
         char buf[96];
         std::snprintf(buf, sizeof(buf), "Weather: %s.", name);
         setStatus(buf);
@@ -2810,6 +2842,7 @@ void tickApply() {
     if (!g_state.open) game::airGlideTick(ped, g_airGlide, dt);
     game::vehicleInvisibleTick(tuneVeh, g_vehicleInvisible);
     if (!g_state.open) game::gunModesTick(ped, g_explosionGun, g_lightningGun, g_teleportGun);
+    game::zeroGravityTick(ped, g_zeroGravity, dt);
     {
         static Entity s_lockVeh{};
         if (g_lockDoors) {

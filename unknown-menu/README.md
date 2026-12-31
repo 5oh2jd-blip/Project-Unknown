@@ -347,3 +347,12 @@ helper scripts for this game build.
 - Checked the menu's upstream projects: VISE 1.2.2, Larp More Better 0.9.1 and Real Car Logos 2.3 are already the latest releases. Kerosene has 0.15.5-alpha; it is not part of this menu (credit link only).
 - The VISE 1.2.2 bundle pins ViceHook 0.34.0 at runtime, so the game's ViceHook.dll was left as installed.
 - Screen Effect options are unchanged in this version.
+
+## Version 0.9.45 (gravity, weather and traffic extras)
+- New Player > POWERS: Zero Gravity toggle turns gravity off for you and the car you drive. On foot, hold Space to float up. Gravity returns when you turn it off.
+- New Player > POWERS action: Gravity Well places a pull vortex 14 m ahead of the camera for 6 seconds. It pulls people and vehicles inside a 28 m radius.
+- New World toggle: Freeze Weather holds the current weather. A new weather choice still works while it is on.
+- New World action: Fill Traffic & Peds fills the street around you with traffic and people at once.
+- Traffic Density and Pedestrians now have an x3 choice. Traffic above x1 now raises the game's traffic cap, so x1.5, x2 and x3 really give more cars.
+- All new toggles are saved in settings.ini.
+- Screen Effect options are unchanged in this version.
