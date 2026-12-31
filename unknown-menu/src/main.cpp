@@ -19,6 +19,7 @@
 #include "menu.h"
 #include "vehicle_data.inc"
 #include "vehicle_ws_data.inc"
+#include "vehicle_sg_data.inc"
 #include "real_car_names.inc"
 #include "ped_data.inc"
 #include "wardrobe_data.inc"
@@ -75,6 +76,8 @@ int g_paintSecondaryIndex = 0;
 int g_paintThirdIndex = 0;
 int g_paintFourthIndex = 0;
 int g_paintFifthIndex = 0;
+int g_sgPaintSlotIndex = 0;
+int g_sgColourIndex = 0;
 int g_vjumpHeightIndex = 2;
 bool g_vehicleGod = false;
 bool g_autoRepair = false;
@@ -743,8 +746,8 @@ void saveSettings() {
                  g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
                  g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
                  static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f));
-    std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\n", g_pedGroupIndex,
-                 g_pedModelIndex, g_savedModelSlot, g_outfitSlot);
+    std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
+                 g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
     for (int i = 0; i < 4; ++i) {
         if (g_savedModelKeys[i])
             std::fprintf(f, "saved_model_%d=%016llx|%s\n", i, static_cast<unsigned long long>(g_savedModelKeys[i]),
@@ -814,6 +817,8 @@ void loadSettings() {
         else if (std::strcmp(key, "paint_third") == 0) g_paintThirdIndex = value;
         else if (std::strcmp(key, "paint_fourth") == 0) g_paintFourthIndex = value;
         else if (std::strcmp(key, "paint_fifth") == 0) g_paintFifthIndex = value;
+        else if (std::strcmp(key, "sg_paint_slot") == 0) g_sgPaintSlotIndex = value;
+        else if (std::strcmp(key, "sg_colour") == 0) g_sgColourIndex = value;
         else if (std::strcmp(key, "nitrous") == 0) g_nitrous = value != 0;
         else if (std::strcmp(key, "siren") == 0) g_siren = value != 0;
         else if (std::strcmp(key, "infinite_fuel") == 0) g_infiniteFuel = value != 0;
@@ -944,6 +949,8 @@ void loadSettings() {
     if (g_paintThirdIndex < 0 || g_paintThirdIndex >= kPaintCount) g_paintThirdIndex = 0;
     if (g_paintFourthIndex < 0 || g_paintFourthIndex >= kPaintCount) g_paintFourthIndex = 0;
     if (g_paintFifthIndex < 0 || g_paintFifthIndex >= kPaintCount) g_paintFifthIndex = 0;
+    if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
+    if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
     if (g_moneyIndex < 0 || g_moneyIndex >= kMoneyCount) g_moneyIndex = 1;
     if (g_uiSizeIndex < 0 || g_uiSizeIndex >= kUiSizeCount) g_uiSizeIndex = 1;
     if (g_uiThemeIndex < 0 || g_uiThemeIndex >= kUiThemeCount) g_uiThemeIndex = 0;
@@ -3053,7 +3060,19 @@ const WsPartDef* wsFindPart(uint32_t hash) {
     return nullptr;
 }
 
+const SgPartName* sgFindPart(uint32_t hash) {
+    int lo = 0, hi = kSgPartNameCount - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (kSgPartNames[mid].hash == hash) return &kSgPartNames[mid];
+        if (kSgPartNames[mid].hash < hash) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return nullptr;
+}
+
 std::string wsPartName(uint32_t hash) {
+    if (const SgPartName* sg = sgFindPart(hash)) return sg->name;
     const WsPartDef* p = wsFindPart(hash);
     if (p) return p->name;
     char buf[24];
@@ -3324,6 +3343,28 @@ const char* const* wsPaintTypeOptions(int* count) {
     wsEnsurePaintTypes();
     if (count) *count = static_cast<int>(g_wsPaintTypePtrs.size());
     return g_wsPaintTypePtrs.data();
+}
+
+const char* const kSgPaintSlotNames[] = {"Primary", "Secondary", "Third", "Fourth", "Fifth"};
+
+const char* const* wsSgColourOptions(int* count) {
+    if (count) *count = kSgColourCount;
+    return kSgColourNames;
+}
+
+void wsApplySgColour() {
+    if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
+    if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
+    const uint32_t rgb = kSgColourRgb[g_sgColourIndex];
+    const char* nm = kSgColourNames[g_sgColourIndex];
+    const int slot = g_sgPaintSlotIndex + 1;
+    const bool ok = game::paintVehicle(slot, rgb);
+    char buf[160];
+    if (ok) std::snprintf(buf, sizeof(buf), "%s paint: %s (#%06X).", kSgPaintSlotNames[g_sgPaintSlotIndex], nm, rgb);
+    else std::snprintf(buf, sizeof(buf), "%s paint: no vehicle.", kSgPaintSlotNames[g_sgPaintSlotIndex]);
+    setStatus(buf);
+    std::snprintf(buf, sizeof(buf), "workshop: sg paint slot %d %s rgb=%06X ok=%d", slot, nm, rgb, ok ? 1 : 0);
+    appendLog(buf);
 }
 
 const char* const* wsAnyPartOptions(int* count) {
@@ -3938,6 +3979,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeDynamicChoice("Paint Type", &g_wsPaintTypeIndex, wsPaintTypeOptions));
         page.items.push_back(MenuItem::makeAction("Apply Paint Type", wsApplyPaintType));
         page.items.push_back(MenuItem::makeAction("Remove Paint Type", wsRemovePaintType));
+        page.items.push_back(MenuItem::makeChoice("SG Paint Slot", &g_sgPaintSlotIndex, kSgPaintSlotNames, 5));
+        page.items.push_back(MenuItem::makeDynamicChoice("SG Colour", &g_sgColourIndex, wsSgColourOptions));
+        page.items.push_back(MenuItem::makeAction("Apply SG Colour", wsApplySgColour));
         vehicle.pages.push_back(page);
     }
     {
@@ -4581,6 +4625,21 @@ void onChoiceChanged(const MenuItem& it) {
     }
     if (it.choice == &g_wsPaintTypeIndex) {
         wsPaintTypeChanged();
+        return;
+    }
+    if (it.choice == &g_sgPaintSlotIndex) {
+        if (g_sgPaintSlotIndex < 0 || g_sgPaintSlotIndex >= 5) g_sgPaintSlotIndex = 0;
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "SG paint slot: %s.", kSgPaintSlotNames[g_sgPaintSlotIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_sgColourIndex) {
+        if (g_sgColourIndex < 0 || g_sgColourIndex >= kSgColourCount) g_sgColourIndex = 0;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "SG colour: %s (#%06X).", kSgColourNames[g_sgColourIndex],
+                      kSgColourRgb[g_sgColourIndex]);
+        setStatus(buf);
         return;
     }
     if (it.choice == &g_pedGroupIndex) {

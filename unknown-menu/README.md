@@ -421,3 +421,7 @@ helper scripts for this game build.
 - The part catalogue comes from Kerosene's vehicle data (slot names, part names, model part lists and rim styles), bundled in the menu.
 - Vehicle > LIGHTS & FX now holds Police Siren and Siren Stops Traffic. Primary and secondary paint now paint slots 1 and 2 directly; third, fourth and fifth are saved too.
 - menu.log now writes workshop lines for model part loading, part apply/remove results and part searches.
+
+## Version 0.9.52
+- Vehicle > PAINT now has Save Garage paint colours: SG Paint Slot, SG Colour (669 body and special colours) and Apply SG Colour.
+- Save Garage paint finish names and plate design names now replace generic part names in the workshop, paint type list and part search.
