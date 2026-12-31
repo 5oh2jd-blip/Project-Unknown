@@ -408,3 +408,16 @@ helper scripts for this game build.
 - The joaat hash helper now lower-cases names like the game does, so mixed-case names such as EquipmentNightVision hash correctly.
 - menu.log now logs the time-cycle name, hash and result for each screen effect try, plus the 900 ms check line.
 - Screen Effect options are Off, Night Vision, Drunk and Underwater.
+
+## Version 0.9.51 (vehicle workshop batch)
+- VEHICLE now has a full workshop with pages: PAINT, BODY & WRAPS, WHEELS, INTERIOR, PERFORMANCE and EXTRA & SEARCH. The old MODS page is replaced.
+- PAINT: Primary, Secondary, Third, Fourth and Fifth paint slots with 32 colour presets. Paint Type lists the paint types for the current car, with Apply Paint Type and Remove Paint Type.
+- BODY & WRAPS: all body, wrap, livery, sticker, light and plate slots for the current car, with part list, Apply Selected Part and Remove Part from Slot.
+- WHEELS: rims from the game's rim style list, plus wheel size, rim size, wheel width, camber, spacing, ride height, tyres, brake discs and calipers. Rims and wheels positions cannot be removed.
+- INTERIOR: window tints, interior, seats, steering wheel, speakers and other interior slots.
+- PERFORMANCE: engine, brakes, transmission, suspension, nitrous, induction, exhaust, armour and other performance slots.
+- EXTRA & SEARCH: police, emergency and advanced slots, plus Search Any Part by Name and Apply Any Part Result for any part in the game.
+- Each slot page has Search Slot Part by Name and Show All Slot Parts. Parts are filtered to the current car's listed parts where the data has them, with extra shared parts (wheel steps, tints, upgrades) included.
+- The part catalogue comes from Kerosene's vehicle data (slot names, part names, model part lists and rim styles), bundled in the menu.
+- Vehicle > LIGHTS & FX now holds Police Siren and Siren Stops Traffic. Primary and secondary paint now paint slots 1 and 2 directly; third, fourth and fifth are saved too.
+- menu.log now writes workshop lines for model part loading, part apply/remove results and part searches.

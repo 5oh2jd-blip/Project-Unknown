@@ -143,6 +143,12 @@ bool launchUp(Entity ped, float speed);
 bool teleportToAimPoint();
 bool deleteAllTrains();
 
+// Batch: vehicle workshop (part slots, names and fitting).
+uint32_t vehiclePartSlot(uint32_t part);
+uint32_t vehiclePartInSlot(Entity veh, uint32_t slot);
+bool addPartToVehicle(Entity veh, uint32_t part);
+bool removePartFromVehicle(Entity veh, uint32_t part);
+
 }  // namespace game
 
 // Writes a line to the menu log (defined in main.cpp).

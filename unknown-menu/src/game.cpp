@@ -1056,6 +1056,40 @@ bool removeTrackerFrom(Entity veh) {
 
 bool removeTracker() { return removeTrackerFrom(playerVehicle()); }
 
+// The mod slot a part goes in (the game's item-slot native; 0 when unknown).
+uint32_t vehiclePartSlot(uint32_t part) {
+    constexpr uint64_t N_ITEM_SLOT = 0xAC7E989CA0303B7AULL;
+    if (!part || !nativeExists(N_ITEM_SLOT)) return 0;
+    const uint32_t slot = callNative<uint32_t>(N_ITEM_SLOT, static_cast<uint64_t>(part));
+    return (slot && slot != part) ? slot : 0;
+}
+
+// The part fitted in SLOT now (0 when empty or unknown).
+uint32_t vehiclePartInSlot(Entity veh, uint32_t slot) {
+    if (!exists(veh) || !slot) return 0;
+    constexpr uint64_t N_GET_SLOT = 0x5F92584040AFFA8BULL;
+    if (nativeExists(N_GET_SLOT)) {
+        const uint32_t r = callNative<uint32_t>(N_GET_SLOT, veh, static_cast<uint64_t>(slot));
+        if (r && r != slot) return r;
+    }
+    uint32_t parts[256] = {};
+    const int n = getVehicleParts(veh, parts, 256);
+    for (int i = 0; i < n; ++i) {
+        if (parts[i] && vehiclePartSlot(parts[i]) == slot) return parts[i];
+    }
+    return 0;
+}
+
+bool addPartToVehicle(Entity veh, uint32_t part) {
+    if (!exists(veh) || !part) return false;
+    return addVehiclePart(veh, part) != FALSE;
+}
+
+bool removePartFromVehicle(Entity veh, uint32_t part) {
+    if (!exists(veh) || !part) return false;
+    return removeVehiclePart(veh, part) != FALSE;
+}
+
 bool addMoney(int64_t amount) { return moneyAdd(VH_MONEY_WALLET, amount) != 0; }
 
 bool addMoneyTo(int which, int64_t amount) { return moneyAdd(which, amount) != 0; }

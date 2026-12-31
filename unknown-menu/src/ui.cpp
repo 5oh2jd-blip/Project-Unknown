@@ -894,13 +894,16 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
 
     // Text entry popup (Spawn by Model Name / Search Car by Name).
     if (g_textMode) {
-        const bool search = (g_textKind == 2 || g_textKind == 4 || g_textKind == 5 || g_textKind == 6);
+        const bool search = (g_textKind == 2 || g_textKind == 4 || g_textKind == 5 || g_textKind == 6 ||
+                             g_textKind == 7 || g_textKind == 8);
         const char* title = "SPAWN BY MODEL NAME";
         if (g_textKind == 2) title = "SEARCH CAR BY NAME";
         else if (g_textKind == 3) title = "PED MODEL BY NAME";
         else if (g_textKind == 4) title = "SEARCH CLOTHING BY NAME";
         else if (g_textKind == 5) title = "SEARCH HAIR BY NAME";
         else if (g_textKind == 6) title = "SEARCH NPC CLOTHES BY NAME";
+        else if (g_textKind == 7) title = "SEARCH SLOT PART BY NAME";
+        else if (g_textKind == 8) title = "SEARCH ANY PART BY NAME";
         const float bw = rw;
         const float bh = 0.0560f * S;
         const float bx = rx;
@@ -922,6 +925,8 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
             else if (g_textKind == 4) hint = "(type part of a clothing name)";
             else if (g_textKind == 5) hint = "(type part of a hair style name)";
             else if (g_textKind == 6) hint = "(type part of an NPC item name, e.g. watch or chain)";
+            else if (g_textKind == 7) hint = "(type part of a part name, e.g. spoiler)";
+            else if (g_textKind == 8) hint = "(type part of any part name, e.g. rim or seat)";
             std::snprintf(shown, sizeof(shown), "%s", hint);
         }
         const float avail = bw - 0.012f * S;
