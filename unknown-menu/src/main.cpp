@@ -85,6 +85,7 @@ int g_sgColourIndex = 0;
 int g_wsArea = 0;
 int g_wpnCatIndex = 0;
 int g_wpnIndex = 0;
+int g_wmWeaponIndex = 0;
 int g_wmSlotIndex = 0;
 int g_wmPartIndex = 0;
 int g_wmPartPage = 0;
@@ -1093,6 +1094,10 @@ int g_bodyIndex = 0;
 std::vector<WeaponDef> g_wpnList;
 std::vector<std::string> g_wpnLabels;
 std::vector<const char*> g_wpnPtrs;
+std::vector<uint32_t> g_wmWeaponHashes;
+std::vector<std::string> g_wmWeaponLabels;
+std::vector<const char*> g_wmWeaponPtrs;
+ULONGLONG g_wmWeaponAt = 0;
 std::vector<uint32_t> g_wmSlotHashes;
 std::vector<std::string> g_wmSlotLabels;
 std::vector<const char*> g_wmSlotPtrs;
@@ -4078,6 +4083,8 @@ void actGiveSelectedWeapon() {
     appendLog(dbg);
     if (ok) {
         WAIT(0);
+        wmods::ensureBase(ped, w->hash);
+        g_wmWeaponAt = 0;
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Gave weapon: %s.", w->name);
         setStatus(buf);
@@ -4141,9 +4148,13 @@ void wpnGiveList(bool currentCategory) {
                 continue;
         }
         ++total;
-        if (game::giveWeaponItem(ped, w.hash)) ++gave;
+        if (game::giveWeaponItem(ped, w.hash)) {
+            if (wmods::customizable(w.hash)) wmods::ensureBase(ped, w.hash);
+            ++gave;
+        }
         if ((total & 3) == 0) WAIT(0);
     }
+    g_wmWeaponAt = 0;
     char buf[200];
     if (currentCategory) {
         std::snprintf(buf, sizeof(buf), "Gave %d of %d weapons in this category.", gave, total);
@@ -4212,9 +4223,79 @@ void actWpnResetAllStats() {
 }
 
 // ---- Weapon customization -------------------------------------------------
+// Only the weapon in your hands and the weapons in your current loadout (what you
+// carry) show here. The list is read at most once a second.
+const char* wmWeaponName(uint32_t hash) {
+    for (int i = 0; i < kWeaponCount; ++i)
+        if (kWeapons[i].hash == hash) return kWeapons[i].name;
+    return nullptr;
+}
+
+void wmRebuildWeapons() {
+    const ULONGLONG now = GetTickCount64();
+    if (g_wmWeaponAt && now - g_wmWeaponAt < 1000) return;
+    g_wmWeaponAt = now;
+    const uint32_t prev = (g_wmWeaponIndex >= 0 && g_wmWeaponIndex < static_cast<int>(g_wmWeaponHashes.size()))
+                              ? g_wmWeaponHashes[g_wmWeaponIndex]
+                              : 0;
+    g_wmWeaponHashes.clear();
+    g_wmWeaponLabels.clear();
+    g_wmWeaponPtrs.clear();
+    const Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        const uint32_t held = wmods::heldWeapon(ped);
+        if (held && wmods::customizable(held)) {
+            char b[96];
+            const char* nm = wmWeaponName(held);
+            if (nm) std::snprintf(b, sizeof(b), "%s (In Hand)", nm);
+            else std::snprintf(b, sizeof(b), "%08X (In Hand)", held);
+            g_wmWeaponHashes.push_back(held);
+            g_wmWeaponLabels.push_back(b);
+        }
+        for (int i = 0; i < kWeaponCount; ++i) {
+            const uint32_t h = kWeapons[i].hash;
+            if (h == held || !wmods::customizable(h)) continue;
+            if (!game::pedHasWeapon(ped, h)) continue;
+            bool seen = false;
+            for (size_t k = 0; k < g_wmWeaponHashes.size(); ++k)
+                if (g_wmWeaponHashes[k] == h) seen = true;
+            if (seen) continue;
+            g_wmWeaponHashes.push_back(h);
+            g_wmWeaponLabels.push_back(kWeapons[i].name);
+        }
+    }
+    if (g_wmWeaponLabels.empty()) g_wmWeaponLabels.push_back("(hold or carry a weapon with parts)");
+    for (size_t i = 0; i < g_wmWeaponLabels.size(); ++i) g_wmWeaponPtrs.push_back(g_wmWeaponLabels[i].c_str());
+    g_wmWeaponIndex = 0;
+    if (prev)
+        for (int i = 0; i < static_cast<int>(g_wmWeaponHashes.size()); ++i)
+            if (g_wmWeaponHashes[i] == prev) {
+                g_wmWeaponIndex = i;
+                break;
+            }
+}
+
+const char* const* wmWeaponOptions(int* count) {
+    wmRebuildWeapons();
+    if (count) *count = static_cast<int>(g_wmWeaponPtrs.size());
+    return g_wmWeaponPtrs.data();
+}
+
+void wmWeaponChanged() {
+    if (g_wmWeaponIndex < 0 || g_wmWeaponIndex >= static_cast<int>(g_wmWeaponHashes.size())) g_wmWeaponIndex = 0;
+    g_wmSlotIndex = 0;
+    g_wmPartIndex = 0;
+    g_wmPartPage = 0;
+    char buf[160];
+    const char* nm = (g_wmWeaponIndex < static_cast<int>(g_wmWeaponLabels.size())) ? g_wmWeaponLabels[g_wmWeaponIndex].c_str() : "none";
+    std::snprintf(buf, sizeof(buf), "Customize weapon: %s.", nm);
+    setStatus(buf);
+}
+
 uint32_t wmWeapon() {
-    const WeaponDef* w = wpnSelected();
-    return w ? w->hash : 0;
+    wmRebuildWeapons();
+    if (g_wmWeaponIndex < 0 || g_wmWeaponIndex >= static_cast<int>(g_wmWeaponHashes.size())) return 0;
+    return g_wmWeaponHashes[g_wmWeaponIndex];
 }
 
 void wmRebuildSlots() {
@@ -4349,8 +4430,9 @@ void wmPartPageChanged() {
 
 const char* wmStopText(const std::string& r) {
     if (r == "inventory") return "Only Jason & Lucia keep weapon parts, & the gun must be in your inventory.";
-    if (r == "gun") return "That gun is not in your inventory. Give it first.";
+    if (r == "gun") return "That gun is not in your inventory. Hold it or carry it in your loadout.";
     if (r == "noslot") return "This gun has no slot for that part in its current setup.";
+    if (r == "finishset") return "This slot already holds a finish. Take it off first.";
     if (r == "slot") return "The game did not take that part. See menu.log.";
     if (r == "equip") return "The game took the part but did not fit it. See menu.log.";
     return "That part did not go on.";
@@ -4627,8 +4709,7 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "CUSTOMIZE WEAPON";
-        page.items.push_back(MenuItem::makeDynamicChoice("Weapon Category", &g_wpnCatIndex, wpnCatOptions));
-        page.items.push_back(MenuItem::makeDynamicChoice("Weapon", &g_wpnIndex, wpnOptions));
+        page.items.push_back(MenuItem::makeDynamicChoice("Weapon", &g_wmWeaponIndex, wmWeaponOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Part Slot", &g_wmSlotIndex, wmSlotOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Part Page", &g_wmPartPage, wmPartPageOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Part", &g_wmPartIndex, wmPartOptions));
@@ -5325,6 +5406,10 @@ void onToggleChanged(const MenuItem& it, bool on) {
 }
 
 void onChoiceChanged(const MenuItem& it) {
+    if (it.choice == &g_wmWeaponIndex) {
+        wmWeaponChanged();
+        return;
+    }
     if (it.choice == &g_wmSlotIndex) {
         wmSlotChanged();
         return;

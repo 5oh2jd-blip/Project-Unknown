@@ -71,6 +71,15 @@ constexpr uint64_t kAddManager = 0x0A922BD8, kAddMutex = 0x0AAD44E0, kAddLock = 
 constexpr uint64_t kAddFind = 0x00B44D50, kAddConstruct = 0x05A76220, kAddFill = 0x03EA46A0, kAddValidate = 0x03EA4B70;
 constexpr uint64_t kAddThread = 0x055DB994, kAddSubmit = 0x0583D700, kAddDestroy = 0x00BFE920;
 constexpr uint64_t kNoTransactionRva = 0x0AB3CD80;
+// Inventory transactions (wallet::addItemTo and slotOwners in the old menu).
+constexpr uint64_t kPedEntityRva = 0x0526E340, kEntityFromHandleRva = 0x050AB0D0;
+constexpr uint64_t kReadyRva = 0x00129270, kQueryOff = 0x198;
+constexpr uint64_t kNewTransactionRva = 0x02EC2410, kFindSlotsRva = 0x008F8C70;
+constexpr uint64_t kMakeChangeRva = 0x02EBA520, kAddChangeRva = 0x015A4F20;
+constexpr uint64_t kCommitRva = 0x00DAABA0, kFreeListRva = 0x04D9C130;
+constexpr uint64_t kNoItemIdRva = 0x0ABB6900, kTxChangesOff = 0x16C;
+constexpr uint32_t kPayReason = 0xBC9403C8u;
+constexpr uint32_t kSlotSize = 0x38;
 struct AddSig {
     uint32_t rva;
     uint8_t b[12];
@@ -89,6 +98,26 @@ const AddSig kAddSigs[] = {
     {0x03C04879, {0x48, 0x8D, 0x0D, 0x60, 0xFC, 0xEC, 0x06, 0x48, 0x83, 0xC4, 0x30, 0x5E}},
     {0x011FC939, {0x8B, 0x05, 0x41, 0x04, 0x94, 0x09, 0x89, 0x02, 0xC3, 0xCC, 0xCC, 0xCC}},
 };
+const AddSig kInvSigs[] = {
+    {uint32_t(kPedEntityRva), {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85}},
+    {uint32_t(kEntityFromHandleRva), {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0}},
+    {uint32_t(kReadyRva), {0x48, 0x89, 0xD0, 0x48, 0x85, 0xD2, 0x74, 0x0A, 0x89, 0xCA, 0x48, 0x89}},
+    {uint32_t(kNewTransactionRva), {0x48, 0x83, 0xEC, 0x28, 0x89, 0xD0, 0x48, 0x8D, 0x54, 0x24, 0x27, 0x44}},
+    {uint32_t(kFindSlotsRva), {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81}},
+    {uint32_t(kMakeChangeRva), {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x48}},
+    {uint32_t(kAddChangeRva), {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x18, 0x02, 0x00, 0x00}},
+    {uint32_t(kCommitRva), {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD6, 0x49, 0x8B}},
+    {uint32_t(kFreeListRva), {0xE9, 0x1B, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
+};
+bool sigOk(const AddSig& s) {
+    if (!readable(g_base + s.rva, 12)) return false;
+    const uint8_t* now = reinterpret_cast<const uint8_t*>(g_base + s.rva);
+    if (std::memcmp(now, s.b, 12) == 0) return true;
+    // The larp launcher (larp.exe) patches some routine entries with a jump in;
+    // the bytes after the jump stay the same as in the build.
+    if (now[0] == 0xE9 && std::memcmp(now + 5, s.b + 5, 7) == 0) return true;
+    return false;
+}
 
 bool imageOk() {
     if (g_ready) return g_ready > 0;
@@ -106,10 +135,17 @@ bool imageOk() {
     g_imgLo = g_base;
     g_imgHi = g_base + size;
     for (const AddSig& s : kAddSigs) {
-        if (!readable(g_base + s.rva, 12) ||
-            std::memcmp(reinterpret_cast<const void*>(g_base + s.rva), s.b, 12) != 0) {
+        if (!sigOk(s)) {
             char buf[96];
             std::snprintf(buf, sizeof(buf), "wmods: add request bytes at %08X do not match 1.0.2.1; off", s.rva);
+            logText(buf);
+            return false;
+        }
+    }
+    for (const AddSig& s : kInvSigs) {
+        if (!sigOk(s)) {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "wmods: inventory routine bytes at %08X do not match 1.0.2.1; off", s.rva);
             logText(buf);
             return false;
         }
@@ -166,6 +202,148 @@ int addItemAt(Entity ped, uint32_t item, const uint64_t parent[2], uint32_t slot
                   r == 0 ? "queued" : r == 1 ? "refused" : r == 4 ? "fault" : "unavailable");
     logText(buf);
     return r;
+}
+
+// ---- inventory transaction (wallet::addItemTo and slotOwners in the old menu) ----
+struct alignas(16) SlotList {
+    uint32_t capacity, count;
+    uint8_t* data;
+    uint8_t own[4 * kSlotSize];
+};
+static_assert(offsetof(SlotList, data) == 0x08 && offsetof(SlotList, own) == 0x10, "slot list layout");
+using PedEntityFn = uint64_t(__fastcall*)(const void*);
+using EntityFromHandleFn = uint64_t(__fastcall*)(uint32_t);
+using ReadyFn = uint32_t(__fastcall*)(uint32_t, uint64_t);
+using NewTransactionFn = uint64_t(__fastcall*)(uint64_t query, uint32_t reason, uint8_t flags, uint32_t zero);
+using FindSlotsFn = uint8_t(__fastcall*)(uint64_t query, uint32_t item, int64_t amount, SlotList* out, void* definition, void* snapshot);
+using MakeChangeFn = void(__fastcall*)(void* change, uint32_t item, int64_t amount, const uint8_t* slot, uint32_t slotId, uint8_t,
+                                       uint32_t reason, const uint8_t* id, uint64_t, uint8_t);
+using AddChangeFn = void(__fastcall*)(uint64_t tx, void* change, uint8_t flags);
+using FreeChangeFn = void(__fastcall*)(void* change);
+using CommitFn = void(__fastcall*)(uint64_t query, uint32_t* transaction, uint64_t* tx);
+using FreeMemFn = void(__fastcall*)(void* p);
+using DeleteTxnFn = void(__fastcall*)(uint64_t tx, uint32_t freeIt);
+
+struct Purse {
+    uint64_t inventory = 0, storage = 0, query = 0;
+    uint32_t id = 0;
+};
+struct SlotOwner {
+    uint64_t guid[2];
+    uint32_t slot;
+    int64_t fits;
+};
+
+bool guardedPurse(Entity ped, Purse* out) {
+    *out = Purse{};
+    alignas(16) uint64_t ref[2] = {ped.a, ped.b};
+    __try {
+        const uint64_t entity = reinterpret_cast<PedEntityFn>(g_base + kPedEntityRva)(ref);
+        if (!entity) return true;
+        const uint32_t handle = *reinterpret_cast<const uint32_t*>(entity + 0x9C);
+        if (!handle) return true;
+        const uint64_t inv = reinterpret_cast<EntityFromHandleFn>(g_base + kEntityFromHandleRva)(handle);
+        if (!inv) return true;
+        out->inventory = inv;
+        out->id = *reinterpret_cast<const uint32_t*>(inv + 0x0C);
+        out->storage = *reinterpret_cast<const uint64_t*>(inv + 0x10);
+        out->query = *reinterpret_cast<const uint64_t*>(inv + kQueryOff);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out = Purse{};
+        return false;
+    }
+}
+
+uint64_t swapWords(uint64_t v) { return (v << 32) | (v >> 32); }
+
+// The game's own purchase transaction: the slot search is asked for the part, and
+// only the slot of the owner asked for is used. 0 booked, 1 not ready, 2 no
+// transaction, 3 not taken, 4 fault, 5 no slot for the part, 6 the slot is full.
+int addItemTo(Entity ped, uint32_t item, const uint64_t parent[2], uint32_t slotType, int* offered) {
+    if (offered) *offered = 0;
+    if (!imageOk()) return -1;
+    Purse p;
+    if (!guardedPurse(ped, &p) || !p.query) return -2;
+    __try {
+        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
+        const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
+        uint32_t transaction = none;
+        SlotList slots;
+        slots.capacity = 4;
+        slots.count = 0;
+        slots.data = slots.own;
+        const bool found = reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, item, 1, &slots, nullptr, nullptr) != 0;
+        const uint64_t want[2] = {swapWords(parent[0]), swapWords(parent[1])};
+        alignas(16) uint8_t slotCopy[kSlotSize] = {};
+        uint32_t slotId = 0;
+        int64_t slotFits = 0;
+        int seen = 0;
+        for (uint32_t k = 0; found && slots.data && k < slots.count && k < 256; ++k) {
+            const uint8_t* slot = slots.data + k * kSlotSize;
+            uint64_t owner[2];
+            std::memcpy(owner, slot, 16);
+            const uint32_t id = *reinterpret_cast<const uint32_t*>(slot + 0x30);
+            const int64_t fits = *reinterpret_cast<const int64_t*>(slot + 0x20);
+            ++seen;
+            const bool mine = (owner[0] == want[0] && owner[1] == want[1]) || (owner[0] == parent[0] && owner[1] == parent[1]);
+            if (!id || (slotType && id != slotType)) continue;
+            if (slotId || !mine) continue;
+            std::memcpy(slotCopy, slot, kSlotSize);
+            slotId = id;
+            slotFits = fits;
+        }
+        if (slots.data && slots.data != slots.own) reinterpret_cast<FreeMemFn>(g_base + kFreeListRva)(slots.data);
+        if (offered) *offered = seen;
+        if (!slotId) return 5;
+        if (slotFits <= 0) return 6;
+        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
+        if (!tx) return 2;
+        alignas(16) uint8_t change[0x200] = {};
+        alignas(16) uint8_t id[16];
+        std::memcpy(id, reinterpret_cast<const void*>(g_base + kNoItemIdRva), 16);
+        reinterpret_cast<MakeChangeFn>(g_base + kMakeChangeRva)(change, item, 1, slotCopy, slotId, 0, kPayReason, id, 0, 1);
+        reinterpret_cast<AddChangeFn>(g_base + kAddChangeRva)(tx, change, 0);
+        reinterpret_cast<FreeChangeFn>(g_base + kAddDestroy)(change);
+        if (*reinterpret_cast<const uint32_t*>(tx + kTxChangesOff))
+            reinterpret_cast<CommitFn>(g_base + kCommitRva)(p.query, &transaction, &tx);
+        else
+            (*reinterpret_cast<DeleteTxnFn**>(tx))[3](tx, 1);
+        return transaction != none ? 0 : 3;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 4;
+    }
+}
+
+int slotOwners(Entity ped, uint32_t item, uint32_t slotType, SlotOwner* out, int max) {
+    if (!imageOk()) return -1;
+    Purse p;
+    if (!guardedPurse(ped, &p) || !p.query) return -1;
+    int n = 0;
+    __try {
+        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return -1;
+        SlotList slots;
+        slots.capacity = 4;
+        slots.count = 0;
+        slots.data = slots.own;
+        const bool found = reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, item, 1, &slots, nullptr, nullptr) != 0;
+        for (uint32_t k = 0; found && slots.data && k < slots.count && k < 256 && n < max; ++k) {
+            const uint8_t* slot = slots.data + k * kSlotSize;
+            const uint32_t id = *reinterpret_cast<const uint32_t*>(slot + 0x30);
+            if (!id || (slotType && id != slotType)) continue;
+            uint64_t owner[2];
+            std::memcpy(owner, slot, 16);
+            out[n].guid[0] = swapWords(owner[0]);
+            out[n].guid[1] = swapWords(owner[1]);
+            out[n].slot = id;
+            out[n].fits = *reinterpret_cast<const int64_t*>(slot + 0x20);
+            ++n;
+        }
+        if (slots.data && slots.data != slots.own) reinterpret_cast<FreeMemFn>(g_base + kFreeListRva)(slots.data);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return n;
 }
 
 // ---- inventory records ----
@@ -513,11 +691,10 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
         for (const Part& q : g.parts)
             if (q.depth == 0 && q.slot == slot) gunSlot = slot;
     const Part* base = basePartIn(g, gunSlot);
-    // A gun without its standard base part can't show parts: put the base on first.
+    // A gun without its standard base part cannot show parts: put the base on first.
     if (const WmWeapon* w = findWeapon(weapon)) {
         if (w->baseSlot && w->basePart && !base && part != w->basePart) {
-            std::string h2;
-            const std::string r0 = fitPart(ped, weapon, w->basePart, w->baseSlot, &h2);
+            std::string r0 = fitPart(ped, weapon, w->basePart, w->baseSlot, nullptr);
             char buf[160];
             std::snprintf(buf, sizeof(buf), "wmods: %08X base part %08X %s", weapon, w->basePart,
                           r0.empty() ? "fitted" : r0.c_str());
@@ -532,21 +709,92 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
         owner[0] = base->guid[0];
         owner[1] = base->guid[1];
     }
+    // Which part on this gun holds the slot, as the game's own slot search sees it.
+    if (!onGun && slot) {
+        SlotOwner offers[16];
+        const int n = slotOwners(ped, part, slot, offers, 16);
+        const Part* pick = nullptr;
+        int64_t pickFits = -1;
+        for (int i = 0; i < n; ++i)
+            for (const Part& q : g.parts)
+                if (q.guid[0] == offers[i].guid[0] && q.guid[1] == offers[i].guid[1] && offers[i].fits > pickFits) {
+                    pick = &q;
+                    pickFits = offers[i].fits;
+                }
+        if (pick) {
+            owner[0] = pick->guid[0];
+            owner[1] = pick->guid[1];
+            base = pick;
+        }
+    }
     Found f;
     bool have = childIn(g.inv, owner, part, slot, &f);
     std::string steps = have ? "on the gun already" : "";
+    // A finish slot holds one finish: a second one is not taken by the game.
+    if (!have && slot) {
+        bool finishSlot = false;
+        if (const WmWeapon* w = findWeapon(weapon))
+            for (uint16_t i = 0; i < w->count; ++i)
+                finishSlot |= kWmSlots[w->first + i].slot == slot && kWmSlots[w->first + i].finish;
+        bool taken = false;
+        for (const Part& q : g.parts) taken |= q.slot == slot && q.parent[0] == owner[0] && q.parent[1] == owner[1];
+        if (finishSlot && taken) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "wmods: fit %08X on %08X: finish slot %08X holds one already", part, weapon, slot);
+            logText(buf);
+            if (how) *how = "finish set";
+            return "finishset";
+        }
+    }
     int booking = 0;
     if (!have) {
-        booking = addItemAt(ped, part, owner, slot, 1);
-        for (int i = 0; booking == 0 && i < 20 && !have; ++i) {
+        int offered = 0;
+        int r = addItemTo(ped, part, owner, slot, &offered);
+        // Its slot full (6), or the booking not taken (3): the add request names the
+        // owner and slot (Maxello1's PR #122) & the fitting below takes the old one off.
+        if ((r == 6 || r == 3) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
+        // A unique variant's base part is on, which takes no parts: the standard base
+        // goes back on (the variant comes off) & the part goes on that.
+        if (r == 5 && !onGun && base) {
+            const WmWeapon* w = findWeapon(weapon);
+            const Part* stdBase = nullptr;
+            if (w && w->basePart)
+                for (const Part& q : g.parts)
+                    if (q.depth == 0 && q.item == w->basePart && (!w->baseSlot || q.slot == w->baseSlot)) {
+                        stdBase = &q;
+                        break;
+                    }
+            if (stdBase && base != stdBase) {
+                equipItem(g.inv, stdBase->guid, true, gunSlot);
+                equipItem(g.inv, base->guid, false, 0);
+                WAIT(100);
+                owner[0] = stdBase->guid[0];
+                owner[1] = stdBase->guid[1];
+                r = addItemTo(ped, part, owner, slot, &offered);
+                if ((r == 6 || r == 3) && slot && addItemAt(ped, part, owner, slot, 1) == 0) r = 0;
+                char b2[96];
+                std::snprintf(b2, sizeof(b2), "the variant %08X came off for the standard base; ", base->item);
+                steps = b2;
+            }
+        }
+        for (int i = 0; r == 0 && i < 20 && !have; ++i) {
             WAIT(i ? 100 : 0);
             have = childIn(g.inv, owner, part, slot, &f);
         }
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "wmods: booked %08X: %d, %s", part, booking, have ? "found" : "not found");
-        steps += "; ";
-        steps += buf;
-        if (booking == 0 && !have) booking = 3;
+        booking = r;
+        {
+            char b2[160];
+            std::snprintf(b2, sizeof(b2), "transaction %d, %d slots offered, %s %08X", r, offered,
+                          onGun ? "on the gun" : "on base part", base ? base->item : 0);
+            steps += b2;
+            if (r == 5) steps += ": no slot for this part";
+            if (r == 4) steps += ": fault";
+        }
+        char b3[220];
+        std::snprintf(b3, sizeof(b3), "wmods: book %08X on %08X slot %08X under %016llX%016llX: %s", part, weapon, slot,
+                      static_cast<unsigned long long>(owner[0]), static_cast<unsigned long long>(owner[1]),
+                      steps.c_str());
+        logText(b3);
     }
     if (!have) {
         char buf[200];
@@ -554,7 +802,7 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
                       weapon, slot, before, steps.c_str());
         logText(buf);
         if (how) *how = steps;
-        return booking == 1 ? "noslot" : "slot";
+        return booking == 5 ? "noslot" : "slot";
     }
     bool on = f.worn;
     int r1 = -99;
@@ -582,6 +830,8 @@ std::string fitPart(Entity ped, uint32_t weapon, uint32_t part, uint32_t slot, s
                   weapon, f.slot, before, offs, steps.c_str(), r1, on ? "fitted" : "not fitted");
     logText(buf);
     if (how) *how = steps;
+    if (on && game::pedHasWeapon(ped, weapon))
+        vh::invoke<void>(kSetCurrentWeapon, ped, weapon, TRUE, 0, FALSE, FALSE, 0);
     return on ? "" : "equip";
 }
 
@@ -650,6 +900,27 @@ const WmSlot* slotOf(uint32_t weapon, int index, const WmWeapon** outW) {
 }  // namespace
 
 bool customizable(uint32_t weapon) { return findWeapon(weapon) != nullptr; }
+
+uint32_t heldWeapon(Entity ped) {
+    if (!game::exists(ped)) return 0;
+    uint32_t cur = 0;
+    vh::invoke<uint64_t>(kGetCurrentWeapon, ped, &cur, 0, FALSE);
+    return cur == kUnarmed ? 0 : cur;
+}
+
+// Fit the standard base part of a gun that has none (a fresh give), then draw it again.
+void ensureBase(Entity ped, uint32_t weapon) {
+    const WmWeapon* w = findWeapon(weapon);
+    if (!w || !w->baseSlot || !w->basePart || !game::exists(ped)) return;
+    Gun g;
+    if (!readGun(ped, weapon, &g, nullptr)) return;
+    bool have = false;
+    for (const Part& q : g.parts)
+        if (q.depth == 0 && q.slot == w->baseSlot && q.item == w->basePart) have = true;
+    if (have) return;
+    fitPart(ped, weapon, w->basePart, w->baseSlot, nullptr);
+    redrawNow(ped, weapon);
+}
 
 int slotCount(uint32_t weapon) {
     const WmWeapon* w = findWeapon(weapon);

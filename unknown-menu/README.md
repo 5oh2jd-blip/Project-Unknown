@@ -460,3 +460,8 @@ helper scripts for this game build.
 ## Version 0.9.57 (camera moves with the menu open)
 - While the menu is open, the camera can move. Mouse movement turns the camera. The right pad stick turns the camera.
 - Keys, pad buttons, the left pad stick, triggers, mouse clicks and the mouse wheel are still blocked.
+## Version 0.9.58 (weapon customization fix, in-hand & loadout only)
+- Weapon customization now books parts through the game's own inventory transaction first, then the add request. It also finds the right slot owner on the gun, swaps a unique variant for the standard base part when needed, refuses a second finish, & draws the gun again after a fit.
+- Weapon customization fixes the 1.0.2.1 byte check to accept the larp launcher's patched routine entries (larp.exe puts a jump at one entry). Before this, the feature switched itself off at start.
+- CUSTOMIZE WEAPON now lists only the weapon in your hands & the weapons in your current loadout. The Weapon Category & all-weapon list are gone from this page.
+- A weapon you give from LOADOUT now gets its base part, so its parts can show.
