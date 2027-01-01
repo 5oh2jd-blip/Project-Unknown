@@ -1177,6 +1177,13 @@ std::vector<CatItem> g_sgResults;
 std::vector<std::string> g_sgLabels;
 std::vector<const char*> g_sgPtrs;
 int g_sgIndex = 0;
+int g_npchairGenderIndex = 0;
+std::string g_npchairQuery;
+bool g_npchairListed = false;
+std::vector<CatItem> g_npchairList;
+std::vector<std::string> g_npchairLabels;
+std::vector<const char*> g_npchairPtrs;
+int g_npchairIndex = 0;
 const char* const kSgCatNames[] = {"All NPC Clothes", "Jewelry & Watches", "Accessories", "Tops", "Bottoms",
                                    "Shoes", "Underwear", "Full Body", "Other"};
 constexpr int kSgCatCount = static_cast<int>(sizeof(kSgCatNames) / sizeof(kSgCatNames[0]));
@@ -1623,6 +1630,10 @@ void rebuildSgPtrs() {
     g_sgPtrs.clear();
     for (const std::string& s : g_sgLabels) g_sgPtrs.push_back(s.c_str());
 }
+void rebuildNpchairPtrs() {
+    g_npchairPtrs.clear();
+    for (const std::string& s : g_npchairLabels) g_npchairPtrs.push_back(s.c_str());
+}
 
 const char* const* pedGroupOptions(int* count) {
     static const char* ptrs[kPedGroupCount];
@@ -1652,6 +1663,8 @@ const char* const* pedModelOptions(int* count) {
 void rebuildWornList();
 void applyClothingSearch(const char* query);
 void buildHairList(const std::string& query);
+void buildNpcHairList(const std::string& query);
+void removeHairPieces(Entity ped);
 void applySgSearch(const char* query);
 void updateBodyLabels();
 
@@ -1682,6 +1695,11 @@ const char* const* sgOptions(int* count) {
     if (g_sgPtrs.empty()) applySgSearch("");
     if (count) *count = static_cast<int>(g_sgPtrs.size());
     return g_sgPtrs.data();
+}
+const char* const* npcHairOptions(int* count) {
+    if (!g_npchairListed) buildNpcHairList("");
+    if (count) *count = static_cast<int>(g_npchairPtrs.size());
+    return g_npchairPtrs.data();
 }
 
 void ensureBackupOutfit(Entity ped) {
@@ -2384,6 +2402,72 @@ void actSearchHair() {
 }
 
 void applyHairSearch(const char* query) { buildHairList(foldText(query ? query : "")); }
+
+void buildNpcHairList(const std::string& rawQuery) {
+    const std::string query = foldText(rawQuery);
+    g_npchairIndex = 0;
+    g_npchairList.clear();
+    g_npchairLabels.clear();
+    g_npchairPtrs.clear();
+    g_npchairQuery = query;
+    g_npchairListed = true;
+    if (g_npchairGenderIndex < 0 || g_npchairGenderIndex >= kGenderCount) g_npchairGenderIndex = 0;
+    int total = 0;
+    for (const SgItem& sg : kSgItems) {
+        if (sg.cat != 6) continue;
+        if (g_npchairGenderIndex > 0 && sg.body != 0 && sg.body != g_npchairGenderIndex) continue;
+        if (!query.empty() && foldText(std::string(sg.name)).find(query) == std::string::npos) continue;
+        ++total;
+        CatItem ci;
+        ci.key = sg.key;
+        ci.state = sg.state;
+        ci.name = sg.name;
+        ci.category = 6;
+        ci.gender = sg.body;
+        ci.source = 1;
+        ci.id = "Save Garage";
+        g_npchairList.push_back(std::move(ci));
+        std::string label = shortLabel(sg.name, 34);
+        if (sg.body == 1) label += " [M]";
+        else if (sg.body == 2) label += " [W]";
+        g_npchairLabels.push_back(label);
+    }
+    rebuildNpchairPtrs();
+    char buf[128];
+    if (total == 0) {
+        if (query.empty()) setStatus("No NPC hair styles for that body. Try NPC Hair Body: All.");
+        else setStatus("No NPC hair styles found with that name. Try another word.");
+    } else {
+        std::snprintf(buf, sizeof(buf), "NPC hair styles: %d.", total);
+        setStatus(buf);
+    }
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "savegarage: npc hair '%s' body=%d -> %d", query.c_str(), g_npchairGenderIndex, total);
+    appendLog(dbg);
+}
+
+void actListNpcHair() { buildNpcHairList(""); }
+
+void actSearchNpcHair() {
+    g_textKind = 9;
+    g_textMode = true;
+    g_textLen = 0;
+    g_textBuf[0] = '\0';
+    setStatus("Type part of an NPC hair name, then press Enter.");
+}
+
+void actWearNpcHairResult() {
+    if (g_npchairIndex < 0 || g_npchairIndex >= static_cast<int>(g_npchairList.size())) {
+        setStatus("List or search NPC hair first.");
+        return;
+    }
+    Entity ped = game::playerPed();
+    if (!game::exists(ped)) return;
+    ensureBackupOutfit(ped);
+    removeHairPieces(ped);
+    WAIT(0);
+    wearCatalogItem(g_npchairList[g_npchairIndex], "npchair");
+}
 
 void removeHairPieces(Entity ped) {
     VhWornPiece worn[128] = {};
@@ -4891,6 +4975,18 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "NPC HAIR";
+        page.items.push_back(MenuItem::makeChoice("NPC Hair Body", &g_npchairGenderIndex, kGenderNames, kGenderCount));
+        page.items.push_back(MenuItem::makeAction("List NPC Hair", actListNpcHair));
+        page.items.push_back(MenuItem::makeAction("Search NPC Hair by Name...", actSearchNpcHair));
+        page.items.push_back(MenuItem::makeDynamicChoice("NPC Hair Style", &g_npchairIndex, npcHairOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected NPC Hair", actWearNpcHairResult));
+        page.items.push_back(MenuItem::makeAction("Remove Hair (Bald)", actRemoveHair));
+        page.items.push_back(MenuItem::makeAction("Restore Original Outfit", actRestoreOriginalOutfit));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "BODY";
         page.items.push_back(MenuItem::makeDynamicChoice("Body Part", &g_bodyIndex, bodyOptions));
         page.items.push_back(MenuItem::makeAction("Increase Selected (+0.10)", actBodyPlus));
@@ -5817,8 +5913,19 @@ void onChoiceChanged(const MenuItem& it) {
         }
         return;
     }
-    if (it.choice == &g_clothIndex || it.choice == &g_hairIndex || it.choice == &g_sgIndex) {
+    if (it.choice == &g_npchairGenderIndex) {
+        if (g_npchairGenderIndex < 0 || g_npchairGenderIndex >= kGenderCount) g_npchairGenderIndex = 0;
+        if (g_npchairListed) buildNpcHairList(g_npchairQuery.c_str());
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "NPC hair body: %s.", kGenderNames[g_npchairGenderIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_clothIndex || it.choice == &g_hairIndex || it.choice == &g_sgIndex || it.choice == &g_npchairIndex) {
         const char* label = "";
+        if (it.choice == &g_npchairIndex && g_npchairIndex >= 0 &&
+            g_npchairIndex < static_cast<int>(g_npchairLabels.size()))
+            label = g_npchairLabels[g_npchairIndex].c_str();
         if (it.choice == &g_clothIndex && g_clothIndex >= 0 && g_clothIndex < static_cast<int>(g_clothLabels.size()))
             label = g_clothLabels[g_clothIndex].c_str();
         if (it.choice == &g_hairIndex && g_hairIndex >= 0 && g_hairIndex < static_cast<int>(g_hairLabels.size()))
@@ -6165,6 +6272,8 @@ void processKeys() {
                         wsApplyTypeSearch(typed);
                     else if (g_textKind == 8)
                         wsApplyAnySearch(typed);
+                    else if (g_textKind == 9)
+                        buildNpcHairList(typed);
                     else
                         spawnModelNow(typed, typed);
                 }
@@ -6175,7 +6284,7 @@ void processKeys() {
             else if (vk >= '0' && vk <= '9') c = static_cast<char>(vk);
             else if (vk == '_') c = '_';
             else if (vk == VK_SPACE && (g_textKind == 2 || g_textKind == 4 || g_textKind == 5 || g_textKind == 6 ||
-                                        g_textKind == 7 || g_textKind == 8)) c = ' ';
+                                        g_textKind == 7 || g_textKind == 8 || g_textKind == 9)) c = ' ';
             if (c && g_textLen < 47) {
                 g_textBuf[g_textLen++] = c;
                 g_textBuf[g_textLen] = '\0';

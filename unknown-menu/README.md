@@ -488,3 +488,7 @@ helper scripts for this game build.
 - TELEPORT: new TELEPORT TOOLS page with Undo Last Teleport (goes back to where you were before your last teleports, up to 10), Move Forward 25 m, Move Back 10 m, Move Left 10 m, Move Right 10 m, Move Up 100 m and Go to Last Spawned Car.
 - TELEPORT: new PLACES page with 27 named places from the community map data (Ocean Beach Boardwalk, Vercetti Estate, Vice City Airport Runway, Port Gellhorn Raceway, Ambrosia Medical Center, Hamlet Main Prison, St. Lucia Lighthouse and more). Pick a place, then press Teleport to Place. It finds the ground at that map position.
 - Every teleport (waypoint, saved positions, place, aim point, nearest road, step moves, 4000 m) now remembers where you came from for Undo Last Teleport.
+## Version 0.9.67 (NPC HAIR page)
+- CUSTOMIZATION has a new NPC HAIR page. It lists the 68 NPC hair styles from Save Garage (locs, twists, braids, cornrows & named character hair), with NPC Hair Body filter (All, Men, Women).
+- NPC HAIR has Search NPC Hair by Name..., a NPC Hair Style list and Wear Selected NPC Hair. Wearing an NPC hair style takes off your current hair first, like the HAIR page.
+- NPC hair list & search results show NPC hair styles: 68, and log savegarage: npc hair ... to menu.log.
