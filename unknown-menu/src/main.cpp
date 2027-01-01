@@ -40,6 +40,8 @@ float g_uiOffY = 0.0f;
 int g_uiSizeIndex = 1;
 int g_uiThemeIndex = 0;
 int g_uiTransparencyIndex = 0;
+int g_menuKeyIndex = 1;  // F2
+char g_menuKeyLabel[8] = "F2";
 int g_uiCustomR = 229, g_uiCustomG = 57, g_uiCustomB = 53;
 int g_inputKind = 0;  // 0 keyboard, 1 Xbox pad, 2 PlayStation pad
 bool g_textMode = false;  // text entry popup
@@ -290,6 +292,8 @@ std::vector<const char*> g_historyPtrs, g_favoritePtrs, g_searchPtrs;
 
 void saveSettings();
 void setStatus(const char* text);
+void noclipStart();
+void noclipStop();
 
 int findCarIndex(int cls, const char* model) {
     if (!model || cls < 0 || cls >= kVehicleClassCount) return -1;
@@ -430,6 +434,23 @@ constexpr int kUiSizeCount = 4;
 const char* const kUiThemeNames[] = {"Red", "Blue", "Green", "Purple", "Orange", "Cyan", "Gold",
                                      "Pink", "Teal", "Indigo", "Lime", "Magenta", "Sky", "Rose", "White", "Custom"};
 constexpr int kUiThemeCount = 16;
+const char* const kMenuKeyNames[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"};
+const uint32_t kMenuKeyVals[] = {VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12};
+constexpr int kMenuKeyCount = 12;
+const char* const kProfileNames[] = {"Profile A", "Profile B", "Profile C"};
+constexpr int kProfileCount = 3;
+int g_profileSlot = 0;
+
+uint32_t menuKeyVk() {
+    int i = g_menuKeyIndex;
+    if (i < 0 || i >= kMenuKeyCount) i = 1;
+    return kMenuKeyVals[i];
+}
+void syncMenuKeyLabel() {
+    int i = g_menuKeyIndex;
+    if (i < 0 || i >= kMenuKeyCount) i = 1;
+    std::snprintf(g_menuKeyLabel, sizeof(g_menuKeyLabel), "%s", kMenuKeyNames[i]);
+}
 
 const char* const* byteOptions(int* count) {
     static char bufs[256][4];
@@ -777,6 +798,7 @@ void saveSettings() {
                  "ui_x=%d\n"
                  "ui_y=%d\n"
                  "ui_size=%d\n"
+                 "menu_key=%d\n"
                  "ui_theme=%d\n"
                  "ui_r=%d\n"
                  "ui_g=%d\n"
@@ -830,7 +852,8 @@ void saveSettings() {
                  g_noRestrictedAreas ? 1 : 0, g_bulletproofTyres ? 1 : 0, g_blackout ? 1 : 0,
                  g_bulletproof ? 1 : 0, g_fireproof ? 1 : 0, g_explosionproof ? 1 : 0, g_meleeproof ? 1 : 0,
                  g_lockDoors ? 1 : 0, g_autoFlip ? 1 : 0,
-                 static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_uiThemeIndex,
+                 static_cast<int>(g_uiOffX * 1000.0f), static_cast<int>(g_uiOffY * 1000.0f), g_uiSizeIndex, g_menuKeyIndex,
+                 g_uiThemeIndex,
                  g_uiCustomR, g_uiCustomG, g_uiCustomB, g_uiTransparencyIndex,
                  g_explosiveAmmo ? 1 : 0, g_fireAmmo ? 1 : 0, g_oneHitKill ? 1 : 0, g_highBeams ? 1 : 0,
                  g_lightShow ? 1 : 0, g_hornBoost ? 1 : 0, g_windIndex, g_puddleIndex, g_oceanIndex,
@@ -879,6 +902,12 @@ void loadSettings() {
     g_favorites.clear();
     g_searchResults.clear();
     for (int i = 0; i < kPresetCount; ++i) g_presets[i] = SpawnPreset{};
+    for (int w = 0; w < kBodyChars; ++w) {
+        for (int i = 0; i < kBodySliderCount; ++i) {
+            g_bodyVal[w][i] = 0.0f;
+            g_bodySet[w][i] = 0;
+        }
+    }
     char line[160];
     while (std::fgets(line, sizeof(line), f)) {
         char* eq = std::strchr(line, '=');
@@ -1037,6 +1066,7 @@ void loadSettings() {
         if (std::strcmp(key, "jiggle") == 0) g_jiggle = value != 0;
         else if (std::strcmp(key, "jiggle_area") == 0) g_jiggleAreaIndex = value;
         else if (std::strcmp(key, "jiggle_strength") == 0) g_jiggleStrengthIndex = value;
+        if (std::strcmp(key, "menu_key") == 0) g_menuKeyIndex = value;
         if (std::strncmp(key, "saved_model_", 12) == 0) {
             const int slot = std::atoi(key + 12);
             if (slot >= 0 && slot < 4) {
@@ -1071,6 +1101,7 @@ void loadSettings() {
     if (g_placeIndex < 0 || g_placeIndex >= kPlaceCount) g_placeIndex = 0;
     if (g_jiggleAreaIndex < 0 || g_jiggleAreaIndex >= kJiggleAreaCount) g_jiggleAreaIndex = 0;
     if (g_jiggleStrengthIndex < 0 || g_jiggleStrengthIndex >= kJiggleStrengthCount) g_jiggleStrengthIndex = 1;
+    if (g_menuKeyIndex < 0 || g_menuKeyIndex >= kMenuKeyCount) g_menuKeyIndex = 1;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
     if (g_wantedLevel < 0 || g_wantedLevel >= kStarCount) g_wantedLevel = 0;
@@ -1124,8 +1155,108 @@ void loadSettings() {
     g_historyIndex = 0;
     g_favoriteIndex = 0;
     g_searchIndex = 0;
+    syncMenuKeyLabel();
     rebuildSpawnLists();
     syncCurrentFavorite();
+}
+
+std::wstring profileFilePath(int slot) {
+    if (slot < 0 || slot >= kProfileCount) slot = 0;
+    std::wstring p = g_dataDir + L"profiles\\profile_";
+    p += static_cast<wchar_t>(L'a' + slot);
+    p += L".ini";
+    return p;
+}
+
+// Sets player, vehicle & world state to match the loaded settings.
+void applyLoadedState() {
+    Entity ped = game::playerPed();
+    if (game::exists(ped)) {
+        game::setEntityInvincible(ped, g_god);
+        game::setNeverWanted(ped, g_neverWanted);
+        game::setInfiniteAmmo(ped, g_infiniteAmmo);
+        game::setNoRagdoll(ped, g_noRagdoll);
+        game::setEntityVisible(ped, !g_invisible);
+        game::setPoliceIgnore(ped, g_policeIgnore);
+        game::setCanBeKnockedOff(ped, g_noEject);
+        game::setFreezePosition(ped, g_freezePlayer);
+        if (g_lockWanted) game::setWantedLevel(ped, g_wantedLevel);
+        game::setEveryoneIgnore(ped, g_everyoneIgnore);
+        game::setPedConfigFlag(ped, 211, !g_neverDrown);
+        game::setPedConfigFlag(ped, 209, g_noCriticalHits);
+        game::setOutgoingDamage(ped, g_oneHitKill ? 100.0f : 1.0f);
+    }
+    if (g_freezeTime) game::setClockPaused(true);
+    else game::setClockPaused(false);
+    game::setTimeScale(g_slowMotion ? 0.3f : 1.0f);
+    game::setRandomPolice(g_noRandomPolice);
+    if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);
+    game::disableFarArtificialLights(g_blackout);
+    game::setExplosiveAmmo(g_explosiveAmmo);
+    game::setFireAmmo(g_fireAmmo);
+    game::setWindSpeed(kWindVals[g_windIndex]);
+    game::setPuddleOverride(kPuddleVals[g_puddleIndex]);
+    game::setOceanBeaufort(kOceanVals[g_oceanIndex], true);
+}
+
+void actSaveProfile() {
+    int slot = g_profileSlot;
+    if (slot < 0 || slot >= kProfileCount) slot = 0;
+    saveSettings();
+    const std::wstring dir = g_dataDir + L"profiles";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const bool ok =
+        !g_settingsPath.empty() && CopyFileW(g_settingsPath.c_str(), profileFilePath(slot).c_str(), FALSE) != 0;
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "profile: save %s ok=%d", kProfileNames[slot], ok ? 1 : 0);
+    appendLog(msg);
+    char st[96];
+    if (ok) std::snprintf(st, sizeof(st), "Settings saved to %s.", kProfileNames[slot]);
+    else std::snprintf(st, sizeof(st), "Could not save %s.", kProfileNames[slot]);
+    setStatus(st);
+}
+
+void actLoadProfile() {
+    int slot = g_profileSlot;
+    if (slot < 0 || slot >= kProfileCount) slot = 0;
+    const std::wstring path = profileFilePath(slot);
+    char st[96];
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::snprintf(st, sizeof(st), "%s is empty.", kProfileNames[slot]);
+        setStatus(st);
+        appendLog("profile: load skipped (empty)");
+        return;
+    }
+    const bool hadNoclip = g_noclip;
+    if (g_settingsPath.empty() || !CopyFileW(path.c_str(), g_settingsPath.c_str(), FALSE)) {
+        std::snprintf(st, sizeof(st), "Could not load %s.", kProfileNames[slot]);
+        setStatus(st);
+        appendLog("profile: load failed");
+        return;
+    }
+    loadSettings();
+    if (g_noclip && !hadNoclip) noclipStart();
+    else if (!g_noclip && hadNoclip) noclipStop();
+    applyLoadedState();
+    std::snprintf(st, sizeof(st), "Settings loaded from %s.", kProfileNames[slot]);
+    setStatus(st);
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "profile: load %s", kProfileNames[slot]);
+    appendLog(msg);
+}
+
+void actDeleteProfile() {
+    int slot = g_profileSlot;
+    if (slot < 0 || slot >= kProfileCount) slot = 0;
+    const std::wstring path = profileFilePath(slot);
+    const bool ok = DeleteFileW(path.c_str()) != 0;
+    char st[96];
+    if (ok) std::snprintf(st, sizeof(st), "%s deleted.", kProfileNames[slot]);
+    else std::snprintf(st, sizeof(st), "%s is empty.", kProfileNames[slot]);
+    setStatus(st);
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "profile: delete %s ok=%d", kProfileNames[slot], ok ? 1 : 0);
+    appendLog(msg);
 }
 
 // ---- Player customization: model changer, wardrobe, clothing, hair, body ---
@@ -5370,6 +5501,7 @@ void buildMenu() {
     {
         MenuPage page;
         page.name = "UI LAYOUT";
+        page.items.push_back(MenuItem::makeChoice("Menu Key", &g_menuKeyIndex, kMenuKeyNames, kMenuKeyCount));
         page.items.push_back(MenuItem::makeAction("Reset All Toggles", actResetToggles));
         page.items.push_back(MenuItem::makeAction("Move Up", actUiUp));
         page.items.push_back(MenuItem::makeAction("Move Down", actUiDown));
@@ -5388,6 +5520,15 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeDynamicChoice("Custom R", &g_uiCustomR, byteOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Custom G", &g_uiCustomG, byteOptions));
         page.items.push_back(MenuItem::makeDynamicChoice("Custom B", &g_uiCustomB, byteOptions));
+        system.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "PROFILES";
+        page.items.push_back(MenuItem::makeChoice("Profile Slot", &g_profileSlot, kProfileNames, kProfileCount));
+        page.items.push_back(MenuItem::makeAction("Save Settings to Profile", actSaveProfile));
+        page.items.push_back(MenuItem::makeAction("Load Settings from Profile", actLoadProfile));
+        page.items.push_back(MenuItem::makeAction("Delete Profile", actDeleteProfile));
         system.pages.push_back(page);
     }
     {
@@ -5912,6 +6053,21 @@ void onChoiceChanged(const MenuItem& it) {
         setStatus(buf);
         return;
     }
+    if (it.choice == &g_menuKeyIndex) {
+        if (g_menuKeyIndex < 0 || g_menuKeyIndex >= kMenuKeyCount) g_menuKeyIndex = 1;
+        syncMenuKeyLabel();
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Menu key: %s.", kMenuKeyNames[g_menuKeyIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_profileSlot) {
+        if (g_profileSlot < 0 || g_profileSlot >= kProfileCount) g_profileSlot = 0;
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Profile slot: %s.", kProfileNames[g_profileSlot]);
+        setStatus(buf);
+        return;
+    }
     if (it.choice == &g_outfitSlot) {
         if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
         char buf[64];
@@ -6221,7 +6377,7 @@ void pollPad() {
         g_inputKind = kind;
     const ULONGLONG now = GetTickCount64();
     const bool combo = (b & PAD_LB) && (b & PAD_RB);
-    if (combo && !g_pad.combo) pushKey(VK_F2);  // LB + RB opens or closes the F2 menu
+    if (combo && !g_pad.combo) pushKey(menuKeyVk());  // LB + RB opens or closes the menu
     g_pad.combo = combo;
 
     if (!g_state.open) {
@@ -6255,6 +6411,11 @@ void useItem(MenuItem& it, int adjust) {
     if (it.kind == MenuItem::Kind::Toggle) {
         if (adjust != 0 || !it.toggle) return;
         *it.toggle = !*it.toggle;
+        {
+            char m[160];
+            std::snprintf(m, sizeof(m), "use: %s = %s", it.name, *it.toggle ? "on" : "off");
+            appendLog(m);
+        }
         onToggleChanged(it, *it.toggle);
         saveSettings();
     } else if (it.kind == MenuItem::Kind::Choice) {
@@ -6321,14 +6482,79 @@ void useItem(MenuItem& it, int adjust) {
         onChoiceChanged(it);
         saveSettings();
     } else if (adjust == 0 && it.action) {
+        {
+            char m[160];
+            std::snprintf(m, sizeof(m), "use: %s", it.name);
+            appendLog(m);
+        }
         it.action();
     }
+}
+
+void pollMouseWheel() {
+    static bool haveLast = false;
+    static int lastWheel = 0;
+    VhMouse m{};
+    m.size = sizeof(m);
+    if (!getMouseState(&m)) return;
+    if (!haveLast) {
+        haveLast = true;
+        lastWheel = m.wheel;
+        return;
+    }
+    const int diff = m.wheel - lastWheel;
+    lastWheel = m.wheel;
+    if (!g_state.open || diff == 0) return;
+    int steps = diff / 120;  // one step per wheel notch
+    if (steps > 8) steps = 8;
+    if (steps < -8) steps = -8;
+    while (steps > 0) {
+        pushKey(VK_UP);
+        --steps;
+    }
+    while (steps < 0) {
+        pushKey(VK_DOWN);
+        ++steps;
+    }
+}
+
+void appendTag(char* line, size_t cap, const char* name) {
+    const size_t len = std::strlen(line);
+    if (len + 1 >= cap) return;
+    if (len > 0) std::snprintf(line + len, cap - len, " | %s", name);
+    else std::snprintf(line, cap, "%s", name);
+}
+
+// Short on-screen line with the powers that are on now (empty when none are on).
+const char* activePowersLine() {
+    static char line[256];
+    line[0] = '\0';
+    if (g_god) appendTag(line, sizeof(line), "God");
+    if (g_invisible) appendTag(line, sizeof(line), "Invisible");
+    if (g_noclip) appendTag(line, sizeof(line), "Noclip");
+    if (g_superJump) appendTag(line, sizeof(line), "Super Jump");
+    if (g_runSpeedIndex > 0) appendTag(line, sizeof(line), "Fast Run");
+    if (g_airGlide) appendTag(line, sizeof(line), "Air Glide");
+    if (g_zeroGravity) appendTag(line, sizeof(line), "Zero Gravity");
+    if (g_explosivePunch) appendTag(line, sizeof(line), "Explosive Punch");
+    if (g_explosionGun) appendTag(line, sizeof(line), "Explosion Gun");
+    if (g_lightningGun) appendTag(line, sizeof(line), "Lightning Gun");
+    if (g_teleportGun) appendTag(line, sizeof(line), "Teleport Gun");
+    if (g_gravityIndex > 0 && g_gravityIndex < kGravityCount) {
+        char g[32];
+        std::snprintf(g, sizeof(g), "Gravity %s", kGravityNames[g_gravityIndex]);
+        appendTag(line, sizeof(line), g);
+    }
+    if (!line[0]) return "";
+    const size_t len = std::strlen(line);
+    std::snprintf(line + len, sizeof(line) - len, "   (%s menu)", g_menuKeyLabel);
+    return line;
 }
 
 void processKeys() {
     uint32_t vk = 0;
     while (popKey(vk)) {
-        if (vk == VK_F2) {
+        if (vk == menuKeyVk()) {
             g_state.open = !g_state.open;
             g_textMode = false;
             if (g_state.open) {
@@ -6799,32 +7025,8 @@ void initOnce() {
 
     // Apply saved state.
     Entity ped = game::playerPed();
-    if (game::exists(ped)) {
-        if (g_god) game::setEntityInvincible(ped, true);
-        if (g_neverWanted) game::setNeverWanted(ped, true);
-        if (g_infiniteAmmo) game::setInfiniteAmmo(ped, true);
-        if (g_noRagdoll) game::setNoRagdoll(ped, true);
-        if (g_invisible) game::setEntityVisible(ped, false);
-        if (g_policeIgnore) game::setPoliceIgnore(ped, true);
-        if (g_noEject) game::setCanBeKnockedOff(ped, true);
-        if (g_freezePlayer) game::setFreezePosition(ped, true);
-        if (g_lockWanted) game::setWantedLevel(ped, g_wantedLevel);
-        if (g_everyoneIgnore) game::setEveryoneIgnore(ped, true);
-        if (g_noclip) noclipStart();
-    }
-    if (g_freezeTime) game::setClockPaused(true);
-    if (g_slowMotion) game::setTimeScale(0.3f);
-    if (g_noRandomPolice) game::setRandomPolice(true);
-    if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);
-    if (g_blackout) game::disableFarArtificialLights(true);
-    if (g_neverDrown) game::setPedConfigFlag(ped, 211, false);
-    if (g_noCriticalHits) game::setPedConfigFlag(ped, 209, true);
-    game::setExplosiveAmmo(g_explosiveAmmo);
-    game::setFireAmmo(g_fireAmmo);
-    if (g_oneHitKill) game::setOutgoingDamage(ped, 100.0f);
-    game::setWindSpeed(kWindVals[g_windIndex]);
-    game::setPuddleOverride(kPuddleVals[g_puddleIndex]);
-    game::setOceanBeaufort(kOceanVals[g_oceanIndex], true);
+    if (g_noclip) noclipStart();
+    applyLoadedState();
 
     char msg[160];
     std::snprintf(msg, sizeof(msg), "init: ped=%d playerPedHash=%d weather=%d vehicle=%d keyImports=%d",
@@ -6837,6 +7039,7 @@ void scriptMain() {
     initOnce();
     while (true) {
         pollPad();
+        pollMouseWheel();
         processKeys();
         tickApply();
         if (const char* updateMsg = update::tick()) {
@@ -6856,6 +7059,7 @@ void scriptMain() {
         }
         const float age = static_cast<float>(GetTickCount64() - g_statusTick) / 1000.0f;
         ui::draw(g_menu, g_state, g_status, age, g_showSpeedo, g_speedMps, g_speedUnitIndex);
+        ui::hudLine(g_state.open ? "" : activePowersLine());
         WAIT(0);
     }
 }

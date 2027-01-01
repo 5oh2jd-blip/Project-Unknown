@@ -24,6 +24,7 @@ extern int g_uiTransparencyIndex;
 extern int g_uiCustomR, g_uiCustomG, g_uiCustomB;
 extern int g_inputKind;
 extern bool g_textMode;
+extern char g_menuKeyLabel[8];
 extern char g_textBuf[64];
 extern int g_textLen;
 extern int g_textKind;
@@ -388,6 +389,37 @@ void notice(const char* text, float seconds) {
     std::snprintf(g_notice, sizeof(g_notice), "%s", text ? text : "");
     if (seconds < 1.0f) seconds = 1.0f;
     g_noticeUntil = GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000.0f);
+}
+
+// Small line in the top-left corner shown while the menu is closed (active powers).
+void hudLine(const char* line) {
+    if (!line || !line[0]) return;
+    int ti = g_uiThemeIndex;
+    if (ti < 0 || ti >= kThemeCount) ti = 0;
+    uint32_t accent;
+    if (ti == kThemePresets) {
+        int cr = g_uiCustomR, cg = g_uiCustomG, cb = g_uiCustomB;
+        if (cr < 0) cr = 0;
+        if (cr > 255) cr = 255;
+        if (cg < 0) cg = 0;
+        if (cg > 255) cg = 255;
+        if (cb < 0) cb = 0;
+        if (cb > 255) cb = 255;
+        accent = 0xFF000000u | (static_cast<uint32_t>(cr) << 16) | (static_cast<uint32_t>(cg) << 8) | static_cast<uint32_t>(cb);
+    } else {
+        accent = kThemes[ti].accent;
+    }
+    const float x = 0.018f;
+    const float y = 0.026f;
+    const float size = 0.0150f;
+    const float padX = 0.010f;
+    const float boxH = 0.034f;
+    float w = getTextWidthFont(line, size, g_font);
+    if (w < 0.05f) w = 0.05f;
+    const float boxW = std::min(w + padX * 2.0f + 0.008f, 0.90f);
+    drawRect(x, y, boxW, boxH, 0x0B0B0BC8u);
+    drawRect(x, y, 0.0022f, boxH, accent);
+    textFit(line, x + padX + 0.003f, y + 0.0082f, size, boxW - padX * 2.0f - 0.006f, 0xF2F2F2FFu, 0);
 }
 
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
@@ -810,7 +842,7 @@ void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* stat
     const IconSpec faceBack{IconType::FaceBack, nullptr};
     const IconSpec keyEnter{IconType::Key, "Enter"};
     const IconSpec keyBksp{IconType::Key, "Bksp"};
-    const IconSpec keyF2{IconType::Key, "F2"};
+    const IconSpec keyF2{IconType::Key, g_menuKeyLabel};
 
     if (!isPad) {
         if (st.page == 0) {

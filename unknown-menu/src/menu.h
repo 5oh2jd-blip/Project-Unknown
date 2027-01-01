@@ -98,6 +98,8 @@ namespace ui {
 void init(void* module);
 void draw(const std::vector<MenuCategory>& cats, MenuState& st, const char* status, float statusAge,
           bool showSpeedo, float speedMps, int speedUnit);
+// Small line in the top-left corner shown while the menu is closed (active powers).
+void hudLine(const char* line);
 // Big message across the middle of the screen (shown even when the menu is closed).
 void notice(const char* text, float seconds);
 }  // namespace ui

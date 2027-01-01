@@ -510,3 +510,9 @@ helper scripts for this game build.
 - No menu option changed.
 ## Version 0.9.72 (Body sliders)
 - Body sliders apply every frame again, as in 0.9.70. The 250 ms hold in 0.9.71 is removed.
+## Version 0.9.73 (Profiles, powers line, Menu key, last action log)
+- SYSTEM has a new PROFILES page: Profile Slot (A, B or C), Save Settings to Profile, Load Settings from Profile & Delete Profile. Profiles are kept in `Project Unknown/profiles/` as `profile_a.ini`, `profile_b.ini` & `profile_c.ini`. Copy a file out to keep a copy, or in to import one.
+- A small line in the top-left corner shows which powers are on while the menu is closed (God, Invisible, Noclip, Super Jump, Fast Run, Air Glide, Zero Gravity, Explosive Punch, Explosion Gun, Lightning Gun, Teleport Gun, Gravity change) with the menu key in brackets. It is hidden when no power is on.
+- SYSTEM / UI LAYOUT has a new Menu Key choice (F1 to F12, default F2). The menu footer & the powers line show the chosen key. Settings keep it as menu_key.
+- The mouse wheel moves the selection in every list while the menu is open.
+- menu.log gets a `use: <item>` line before each menu action & toggle runs, so the last action shows after a crash.
