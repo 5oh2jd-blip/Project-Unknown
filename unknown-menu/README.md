@@ -500,3 +500,7 @@ helper scripts for this game build.
 ## Version 0.9.69 (Explosive Punch fix)
 - Explosive Punch fixed. The old check asked the game melee native with one argument, so it never fired. It now looks for a locked melee target and for a nearby person's health drop within 4 m of you.
 - A landing punch puts an explosion at the target, or 2.6 m ahead of the camera when there is no target (650 ms gap between blasts). menu.log gets punch: blast.
+## Version 0.9.70 (Jiggle physics in BODY)
+- BODY has a Jiggle Physics toggle, Jiggle Area (Breasts & Butt, Breasts Only, Butt Only) & Jiggle Strength (Light, Normal, Strong).
+- While Jiggle Physics is on, the left & right breast bones and butt bones move on damped springs as you run, stop, turn or land. They move up to 4.5 cm through ViceHook bone transforms.
+- Settings are kept in settings.ini as jiggle, jiggle_area & jiggle_strength. menu.log gets jiggle: on / jiggle: off, and a warning if the bone pose hook is not available.

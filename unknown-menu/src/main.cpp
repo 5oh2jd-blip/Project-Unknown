@@ -98,6 +98,14 @@ constexpr int kBodyChars = 2;
 float g_bodyVal[kBodyChars][kBodySliderCount] = {};
 uint8_t g_bodySet[kBodyChars][kBodySliderCount] = {};
 int g_bodyWho = 0;  // the character shown last: 0 Jason, 1 Lucia
+bool g_jiggle = false;
+int g_jiggleAreaIndex = 0;
+int g_jiggleStrengthIndex = 1;
+const char* const kJiggleAreaNames[] = {"Breasts & Butt", "Breasts Only", "Butt Only"};
+constexpr int kJiggleAreaCount = 3;
+const char* const kJiggleStrengthNames[] = {"Light", "Normal", "Strong"};
+constexpr int kJiggleStrengthCount = 3;
+const float kJiggleStrengthVals[] = {0.55f, 1.0f, 1.7f};
 
 // The character to show & change now: the story character played, or the last one for a model.
 int bodyWho() {
@@ -810,7 +818,10 @@ void saveSettings() {
                  "clear_radius=%d\n"
                  "keep_clear=%d\n"
                  "peds_flee=%d\n"
-                 "place=%d\n",
+                 "place=%d\n"
+                 "jiggle=%d\n"
+                 "jiggle_area=%d\n"
+                 "jiggle_strength=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -840,7 +851,8 @@ void saveSettings() {
                  g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
                  g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
                  static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f),
-                 g_clearRadiusIndex, g_keepClear ? 1 : 0, g_pedsFlee ? 1 : 0, g_placeIndex);
+                 g_clearRadiusIndex, g_keepClear ? 1 : 0, g_pedsFlee ? 1 : 0, g_placeIndex,
+                 g_jiggle ? 1 : 0, g_jiggleAreaIndex, g_jiggleStrengthIndex);
     std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
                  g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
     std::fprintf(f, "ws_area=%d\nwpn_cat=%d\nwpn=%d\n", g_wsArea, g_wpnCatIndex, g_wpnIndex);
@@ -1034,6 +1046,9 @@ void loadSettings() {
         else if (std::strcmp(key, "keep_clear") == 0) g_keepClear = value != 0;
         else if (std::strcmp(key, "peds_flee") == 0) g_pedsFlee = value != 0;
         else if (std::strcmp(key, "place") == 0) g_placeIndex = value;
+        if (std::strcmp(key, "jiggle") == 0) g_jiggle = value != 0;
+        else if (std::strcmp(key, "jiggle_area") == 0) g_jiggleAreaIndex = value;
+        else if (std::strcmp(key, "jiggle_strength") == 0) g_jiggleStrengthIndex = value;
         if (std::strncmp(key, "saved_model_", 12) == 0) {
             const int slot = std::atoi(key + 12);
             if (slot >= 0 && slot < 4) {
@@ -1066,6 +1081,8 @@ void loadSettings() {
     if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
     if (g_clearRadiusIndex < 0 || g_clearRadiusIndex >= kClearRadiusCount) g_clearRadiusIndex = 2;
     if (g_placeIndex < 0 || g_placeIndex >= kPlaceCount) g_placeIndex = 0;
+    if (g_jiggleAreaIndex < 0 || g_jiggleAreaIndex >= kJiggleAreaCount) g_jiggleAreaIndex = 0;
+    if (g_jiggleStrengthIndex < 0 || g_jiggleStrengthIndex >= kJiggleStrengthCount) g_jiggleStrengthIndex = 1;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
     if (g_wantedLevel < 0 || g_wantedLevel >= kStarCount) g_wantedLevel = 0;
@@ -3528,6 +3545,8 @@ void actResetToggles() {
     g_explosionGun = g_lightningGun = g_teleportGun = false;
     if (g_zeroGravity) game::zeroGravityTick(ped, false, 0.0f);
     g_zeroGravity = false;
+    if (g_jiggle) game::jiggleTick(ped, false, g_jiggleAreaIndex, kJiggleStrengthVals[g_jiggleStrengthIndex], 0.0f);
+    g_jiggle = false;
     game::clearGravityWell();
     if (g_freezeWeather) game::setWeatherFrozen(false);
     g_freezeWeather = false;
@@ -5067,6 +5086,9 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Decrease Selected (-0.25)", actBodyMinusBig));
         page.items.push_back(MenuItem::makeAction("Reset Selected to 0", actBodyReset));
         page.items.push_back(MenuItem::makeAction("Reset All Body Parts", actBodyRestoreAll));
+        page.items.push_back(MenuItem::makeToggle("Jiggle Physics", &g_jiggle));
+        page.items.push_back(MenuItem::makeChoice("Jiggle Area", &g_jiggleAreaIndex, kJiggleAreaNames, kJiggleAreaCount));
+        page.items.push_back(MenuItem::makeChoice("Jiggle Strength", &g_jiggleStrengthIndex, kJiggleStrengthNames, kJiggleStrengthCount));
         custom.pages.push_back(page);
     }
     g_menu.push_back(custom);
@@ -5786,6 +5808,10 @@ void onToggleChanged(const MenuItem& it, bool on) {
         setStatus(on ? "Keep Area Clear on. Clears traffic & peds around you every 1.5 s." : "Keep Area Clear off.");
     } else if (it.toggle == &g_pedsFlee) {
         setStatus(on ? "Peds Flee From You on." : "Peds Flee From You off.");
+    } else if (it.toggle == &g_jiggle) {
+        if (!on) game::jiggleTick(game::playerPed(), false, g_jiggleAreaIndex, kJiggleStrengthVals[g_jiggleStrengthIndex], 0.0f);
+        appendLog(on ? "jiggle: on" : "jiggle: off");
+        setStatus(on ? "Jiggle Physics on. Breasts & butt wobble as you move." : "Jiggle Physics off.");
     } else if (it.toggle == &g_freezeWeather) {
         game::setWeatherFrozen(on);
         setStatus(on ? "Weather frozen." : "Weather can change again.");
@@ -6012,6 +6038,18 @@ void onChoiceChanged(const MenuItem& it) {
     if (it.choice == &g_clearRadiusIndex) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "Clear radius: %s.", kClearRadiusNames[g_clearRadiusIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_jiggleAreaIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Jiggle area: %s.", kJiggleAreaNames[g_jiggleAreaIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_jiggleStrengthIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Jiggle strength: %s.", kJiggleStrengthNames[g_jiggleStrengthIndex]);
         setStatus(buf);
         return;
     }
@@ -6553,6 +6591,7 @@ void tickApply() {
     game::vehicleInvisibleTick(tuneVeh, g_vehicleInvisible);
     if (!g_state.open) game::gunModesTick(ped, g_explosionGun, g_lightningGun, g_teleportGun);
     game::zeroGravityTick(ped, g_zeroGravity, dt);
+    game::jiggleTick(ped, g_jiggle, g_jiggleAreaIndex, kJiggleStrengthVals[g_jiggleStrengthIndex], dt);
     {
         static Entity s_lockVeh{};
         if (g_lockDoors) {

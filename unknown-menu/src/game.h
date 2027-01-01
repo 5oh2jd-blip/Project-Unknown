@@ -135,6 +135,7 @@ bool smashVehicleWindows();
 
 // Batch: gravity, weather and traffic extras.
 void zeroGravityTick(Entity ped, bool on, float dt);
+void jiggleTick(Entity ped, bool on, int area, float strength, float dt);
 bool spawnGravityWell();
 void clearGravityWell();
 void gravityWellTick(float dt);

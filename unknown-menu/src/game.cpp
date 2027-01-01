@@ -2253,6 +2253,130 @@ bool deleteAllTrains() {
     return true;
 }
 
+// ---- Jiggle physics (BODY menu) ----
+// Breast & butt bones are moved a few millimetres by damped springs as the body moves,
+// through ViceHook's bone transform. area: 0 breasts & butt, 1 breasts only, 2 butt only.
+namespace {
+int boneTagOf(const char* name) {
+    uint32_t h = 0;
+    for (; *name; ++name) {
+        h = (h << 4) + static_cast<uint8_t>(*name >= 'a' && *name <= 'z' ? *name - 32 : *name);
+        const uint32_t top = h & 0xF0000000u;
+        h = (h ^ (top >> 24)) & ~top;
+    }
+    return static_cast<int>(h % 0xFE8Fu) + 0x170;
+}
+struct JiggleBone {
+    const char* name;
+    int tag;
+    int grp;  // 0 breast, 1 butt
+    int side; // 0 left, 1 right
+    float x[3];
+    float v[3];
+};
+JiggleBone g_jb[4] = {{"sec_l_full_breast", 0, 0, 0, {0, 0, 0}, {0, 0, 0}},
+                      {"sec_r_full_breast", 0, 0, 1, {0, 0, 0}, {0, 0, 0}},
+                      {"bm_l_butt", 0, 1, 0, {0, 0, 0}, {0, 0, 0}},
+                      {"bm_r_butt", 0, 1, 1, {0, 0, 0}, {0, 0, 0}}};
+bool g_jbInit = false, g_jbWarned = false, g_jbCleared = true;
+Entity g_jbPed{};
+Vector3 g_jbPrevV{};
+float g_jbPhase = 0.0f;
+
+void jiggleClear(Entity ped) {
+    if (!exists(ped)) return;
+    for (int i = 0; i < 4; ++i)
+        if (g_jb[i].tag) pedBoneTransformClear(ped, g_jb[i].tag);
+}
+}  // namespace
+
+void jiggleTick(Entity ped, bool on, int area, float strength, float dt) {
+    if (!g_jbInit) {
+        for (int i = 0; i < 4; ++i) g_jb[i].tag = boneTagOf(g_jb[i].name);
+        g_jbInit = true;
+    }
+    if (!on) {
+        if (!g_jbCleared) {
+            jiggleClear(g_jbPed);
+            g_jbCleared = true;
+        }
+        for (int i = 0; i < 4; ++i)
+            for (int a = 0; a < 3; ++a) g_jb[i].x[a] = g_jb[i].v[a] = 0.0f;
+        g_jbPhase = 0.0f;
+        g_jbPrevV = Vector3{};
+        return;
+    }
+    if (!exists(ped)) return;
+    if (ped != g_jbPed) {
+        if (!g_jbCleared) jiggleClear(g_jbPed);
+        g_jbPed = ped;
+        g_jbCleared = false;
+        g_jbPhase = 0.0f;
+        g_jbPrevV = Vector3{};
+        for (int i = 0; i < 4; ++i)
+            for (int a = 0; a < 3; ++a) g_jb[i].x[a] = g_jb[i].v[a] = 0.0f;
+    }
+    if (!callNative<bool>(N_IS_PED_ON_FOOT, ped)) {
+        if (!g_jbCleared) {
+            jiggleClear(ped);
+            g_jbCleared = true;
+        }
+        g_jbPrevV = Vector3{};
+        g_jbPhase = 0.0f;
+        return;
+    }
+    g_jbCleared = false;
+    const float dtc = clampF(dt, 0.001f, 0.05f);
+    const Vector3 v = callNative<Vector3>(N_GET_ENTITY_SPEED_VECTOR, ped, false);
+    const float horiz = std::sqrt(v.x * v.x + v.y * v.y);
+    if (strength < 0.05f) strength = 0.05f;
+    g_jbPhase += horiz * dtc * 3.0f;
+    if (g_jbPhase > 6.2831853f) g_jbPhase -= 6.2831853f;
+    const float moveAmt = horiz > 0.2f ? (horiz > 5.0f ? 1.0f : horiz / 5.0f) : 0.0f;
+    const float amp = strength * moveAmt * 0.028f;
+    const float ax = clampF((v.x - g_jbPrevV.x) / dtc, -30.0f, 30.0f);
+    const float ay = clampF((v.y - g_jbPrevV.y) / dtc, -30.0f, 30.0f);
+    const float az = clampF((v.z - g_jbPrevV.z) / dtc, -30.0f, 30.0f);
+    g_jbPrevV = v;
+    const float k = 260.0f, c = 11.0f;
+    for (int i = 0; i < 4; ++i) {
+        JiggleBone& b = g_jb[i];
+        if (!b.tag) continue;
+        const bool active = area == 0 || (area == 1 && b.grp == 0) || (area == 2 && b.grp == 1);
+        if (!active) {
+            pedBoneTransformClear(ped, b.tag);
+            for (int a = 0; a < 3; ++a) b.x[a] = b.v[a] = 0.0f;
+            continue;
+        }
+        const float sideSign = b.side ? -1.0f : 1.0f;
+        const float ph = g_jbPhase + (b.side ? 0.35f : 0.0f);
+        float target[3];
+        target[0] = std::sin(ph) * amp * 0.45f * sideSign + clampF(ax * 0.0012f * strength, -0.015f, 0.015f);
+        target[1] = std::cos(ph) * amp * 0.30f + clampF(ay * 0.0012f * strength, -0.015f, 0.015f);
+        const float bounce = b.grp == 0 ? 1.0f : 0.75f;
+        target[2] = std::sin(ph * 2.0f) * amp * bounce + clampF(az * 0.0018f * strength, -0.02f, 0.02f);
+        for (int st = 0; st < 2; ++st) {
+            const float h = dtc * 0.5f;
+            for (int a = 0; a < 3; ++a) {
+                b.v[a] += ((target[a] - b.x[a]) * k - b.v[a] * c) * h;
+                b.x[a] += b.v[a] * h;
+            }
+        }
+        const float len = std::sqrt(b.x[0] * b.x[0] + b.x[1] * b.x[1] + b.x[2] * b.x[2]);
+        const float maxLen = 0.045f;
+        if (len > maxLen) {
+            const float sc = maxLen / len;
+            b.x[0] *= sc, b.x[1] *= sc, b.x[2] *= sc;
+        }
+        if (!pedBoneTransformSet(ped, b.tag, b.x[0], b.x[1], b.x[2], 1.0f, 1.0f, 1.0f)) {
+            if (!g_jbWarned) {
+                g_jbWarned = true;
+                logGame("jiggle: bone transform refused (pose hook unavailable)");
+            }
+        }
+    }
+}
+
 int storyCharacter(Entity ped) {
     if (!exists(ped)) return -1;
     // The story characters' own models: player_story000_01 is Jason, player_story000_00 is Lucia.
