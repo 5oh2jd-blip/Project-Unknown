@@ -425,8 +425,8 @@ bool wearItemByKey(Entity ped, const uint8_t key[12]) {
     return pedWearsItem(ped, item);
 }
 
-// ---- Own look 0 (repair an invisible character) ----
-// From the old menu's looks.cpp: look 0 of the ped's model (its own default look) as a MetaPed
+// ---- Own look 0 ----
+// Look 0 of the ped's model (its own default look) as a MetaPed
 // key: ModelInfo 0x000BF810 (key -> number, record), DefaultLook 0x05B56080 (number, index ->
 // 16-byte look key), the wardrobe's request (0x007A0E80) & resident check (0x019E4DD0), then
 // OutfitRecord 0x02778940 (+0x3D8 stamp) & DirectEquipItem 0x019E4E60 (mode 2: the whole look).

@@ -476,10 +476,5 @@ helper scripts for this game build.
 - BODY sliders are now saved for each story character: Jason and Lucia each keep their own body values, in settings.ini as body_j_* and body_l_*. Older body_* values load for both.
 - BODY sliders are held for the story character you play now, and switch to that character's own values when the game swaps characters.
 - BODY slider caps are wider: -2.00 to +5.00 instead of -0.50 to +1.50.
-## Version 0.9.62 (Repair Character Look: own look 0)
-- MODEL page has a new action: Repair Character Look (Own Look 0). It puts the character you play now into their own model's look 0 (the game's default whole look for that character). Use it on Lucia to fix an invisible body or head. Save the game after it works.
-## Version 0.9.63 (Repair Character Look: keep the fixed look in the save)
-- Repair Character Look (Own Look 0) now writes the repaired look as the outfits the game keeps for that character after it puts look 0 on, the same step the old menu used. A save & reload then keeps the whole look, not the broken one.
-## Version 0.9.64 (story character by model; keep-in-save runs)
-- Story character detection now uses the ped's own model (Jason player_story000_01, Lucia player_story000_00). Before this, the character check failed on this game, so the keep-in-save step did not run and the BODY sliders saved for one character only.
-- Repair Character Look logs which character it found & the keep-in-save result (look: lines).
+## Version 0.9.64 (story character by model)
+- Story character detection now uses the ped's own model (Jason player_story000_01, Lucia player_story000_00), so the BODY sliders are saved for the right character.

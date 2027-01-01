@@ -1858,7 +1858,7 @@ void actChangeModelSelected() {
 
 void actBackToOwnCharacter() { backToOwnCharacter(); }
 
-// Repair an invisible character: put this ped into its own model's look 0 (its default whole look).
+// Put this ped into its own model's look 0 (its default whole look).
 void actRepairLook() {
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) {
@@ -1873,8 +1873,7 @@ void actRepairLook() {
         setStatus("The game did not take the look. See menu.log.");
         return;
     }
-    // Write the repaired look as the outfits the game keeps for this character, so the next
-    // save holds it & the game does not dress them from the broken one again.
+    // Write the look as the outfits the game keeps for this character, so the next save holds it.
     const int w = game::storyCharacter(ped);
     appendLog(w == 0 ? "look: repair on Jason" : w == 1 ? "look: repair on Lucia" : "look: repair on another model (not Jason or Lucia)");
     bool kept = false;

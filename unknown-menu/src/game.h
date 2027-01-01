@@ -158,8 +158,8 @@ int storyCharacter(Entity ped);
 bool buildItemKey(uint32_t item, uint32_t gender, uint32_t pack, uint8_t key[12]);
 bool pedWearsItem(Entity ped, uint32_t item);
 bool wearItemByKey(Entity ped, const uint8_t key[12]);
-// Puts this ped into its own model's look 0 (the game's default whole look for it, the old
-// menu's fix for an invisible lead). True when the game took it. Logs "look:".
+// Puts this ped into its own model's look 0 (its default whole look). True when the game took
+// it. Logs "look:".
 bool wearOwnLook0(Entity ped, std::string* why = nullptr);
 // Writes what this story character wears now as the outfits the game itself holds for them
 // (the safe-house mirror's natives), so the next save holds the whole look.
