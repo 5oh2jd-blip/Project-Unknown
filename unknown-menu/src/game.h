@@ -1,6 +1,7 @@
 // Project Unknown - game functions for GTA VI 1.0.2.1.
 #pragma once
 #include <cstdint>
+#include <string>
 #include "main.h"
 
 namespace game {
@@ -157,6 +158,9 @@ int storyCharacter(Entity ped);
 bool buildItemKey(uint32_t item, uint32_t gender, uint32_t pack, uint8_t key[12]);
 bool pedWearsItem(Entity ped, uint32_t item);
 bool wearItemByKey(Entity ped, const uint8_t key[12]);
+// Puts this ped into its own model's look 0 (the game's default whole look for it, the old
+// menu's fix for an invisible lead). True when the game took it. Logs "look:".
+bool wearOwnLook0(Entity ped, std::string* why = nullptr);
 bool pedHasWeapon(Entity ped, uint32_t hash);
 bool giveWeaponItem(Entity ped, uint32_t hash);
 void equipWeapon(Entity ped, uint32_t hash);

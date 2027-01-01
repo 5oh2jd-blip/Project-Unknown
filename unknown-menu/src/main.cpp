@@ -1858,6 +1858,20 @@ void actChangeModelSelected() {
 
 void actBackToOwnCharacter() { backToOwnCharacter(); }
 
+// Repair an invisible character: put this ped into its own model's look 0 (its default whole look).
+void actRepairLook() {
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    setStatus("Putting your own model's look 0 on...");
+    std::string why;
+    const bool ok = game::wearOwnLook0(ped, &why);
+    appendLog(ok ? "look: own look 0 on" : ("look: own look 0 failed (" + why + ")").c_str());
+    setStatus(ok ? "Own look 0 is on. Save the game to keep it." : "The game did not take the look. See menu.log.");
+}
+
 void actRandomModel() {
     static bool seeded = false;
     if (!seeded) {
@@ -4627,6 +4641,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeDynamicChoice("Model", &g_pedModelIndex, pedModelOptions));
         page.items.push_back(MenuItem::makeAction("Change to Selected Model", actChangeModelSelected));
         page.items.push_back(MenuItem::makeAction("Back to My Character", actBackToOwnCharacter));
+        page.items.push_back(MenuItem::makeAction("Repair Character Look (Own Look 0)", actRepairLook));
         page.items.push_back(MenuItem::makeAction("Random Model (This Group)", actRandomModel));
         page.items.push_back(MenuItem::makeAction("Model by Name...", actModelByName));
         page.items.push_back(MenuItem::makeAction("Play as Nearest NPC", actPlayAsNearestNpc));

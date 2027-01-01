@@ -425,6 +425,137 @@ bool wearItemByKey(Entity ped, const uint8_t key[12]) {
     return pedWearsItem(ped, item);
 }
 
+// ---- Own look 0 (repair an invisible character) ----
+// From the old menu's looks.cpp: look 0 of the ped's model (its own default look) as a MetaPed
+// key: ModelInfo 0x000BF810 (key -> number, record), DefaultLook 0x05B56080 (number, index ->
+// 16-byte look key), the wardrobe's request (0x007A0E80) & resident check (0x019E4DD0), then
+// OutfitRecord 0x02778940 (+0x3D8 stamp) & DirectEquipItem 0x019E4E60 (mode 2: the whole look).
+constexpr uint64_t kModelRva = 0x000BF810, kLookRva = 0x05B56080, kRecordRva = 0x02778940, kDressRva = 0x019E4E60;
+const uint8_t kModelSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x15};
+const uint8_t kLookSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0xC7, 0x41, 0x08, 0x00, 0x00, 0x03, 0xFF};
+const uint8_t kRecordSig[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x74, 0x24, 0x28, 0x48, 0x89, 0xCA};
+const uint8_t kDressSig[] = {0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xB4, 0x24, 0xD8, 0x00, 0x00, 0x00};
+static_assert(sizeof(Delegate) == 32, "DirectEquipItem copies a delegate as 32 bytes");
+using LookModelFn = uint64_t(__fastcall*)(uint64_t, uint32_t*, uint8_t);
+using LookKeyFn = uint8_t*(__fastcall*)(uint8_t*, uint32_t, uint32_t);
+using LookRecordFn = uint64_t(__fastcall*)(const uint8_t*);
+using LookDressFn = uint8_t(__fastcall*)(uint64_t, const uint8_t*, uint8_t, uint64_t, const Delegate*, const Delegate*);
+
+bool lookReady() {
+    const struct { uint64_t rva; const uint8_t* sig; size_t n; } list[] = {
+        {kModelRva, kModelSig, sizeof kModelSig},
+        {kLookRva, kLookSig, sizeof kLookSig},
+        {kRecordRva, kRecordSig, sizeof kRecordSig},
+        {kDressRva, kDressSig, sizeof kDressSig},
+    };
+    for (const auto& s : list)
+        if (!readable(g_base + s.rva, s.n) || std::memcmp(reinterpret_cast<const void*>(g_base + s.rva), s.sig, s.n) != 0) {
+            logGame("look: own look routines do not match 1.0.2.1");
+            return false;
+        }
+    return true;
+}
+
+bool wearOwnLook0(Entity ped, std::string* why) {
+    if (!imgReady() || !exists(ped)) {
+        if (why) *why = "no ped or game code";
+        return false;
+    }
+    if (!lookReady()) {
+        if (why) *why = "game code";
+        return false;
+    }
+    alignas(16) uint64_t ref[2] = {ped.a, ped.b};
+    uint64_t obj = 0;
+    __try {
+        obj = reinterpret_cast<uint64_t(__fastcall*)(const void*)>(g_base + kResolveRva)(ref);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obj = 0;
+    }
+    const uint64_t info = obj && readable(obj + 0x20, 8) ? rd64(obj + 0x20) : 0;
+    if (!obj || !info) {
+        if (why) *why = "ped";
+        return false;
+    }
+    const uint64_t modelKey = callNative<uint64_t>(0x6DEF2C9A2589560CULL, ped);  // GET_ENTITY_MODEL
+    uint32_t number = 0x3FFFFF;
+    uint64_t rec = 0;
+    __try {
+        rec = reinterpret_cast<LookModelFn>(g_base + kModelRva)(modelKey, &number, 1);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        rec = 0;
+    }
+    number &= 0x3FFFFF;
+    if (!rec || number == 0x3FFFFF || rec != info) {
+        if (why) *why = "this model has no looks";
+        logGame("look: own look 0: this model has no looks the game can put on");
+        return false;
+    }
+    const uint32_t filed = rd32(rec + 0x21C);
+    alignas(16) uint8_t k16[16] = {};
+    int got = 0;
+    __try {
+        reinterpret_cast<LookKeyFn>(g_base + kLookRva)(k16, number, 0);
+        got = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        got = 0;
+    }
+    uint32_t id = 0, under = 0;
+    std::memcpy(&id, k16, 4);
+    std::memcpy(&under, k16 + 4, 4);
+    if (!got || !filed || !id || under != filed) {
+        if (why) *why = "no look 0";
+        logGame("look: own look 0: this model has no look 0");
+        return false;
+    }
+    uint8_t k12[12];
+    std::memcpy(k12, k16, 12);
+    const ULONGLONG t0 = GetTickCount64();
+    ULONGLONG nextReq = 0;
+    for (;;) {
+        if (assetResident(k12)) break;
+        const ULONGLONG now = GetTickCount64();
+        if (now >= nextReq) {
+            requestAsset(k12);
+            nextReq = now + 1000;
+        }
+        if (now - t0 > 10000) break;
+        WAIT(50);
+    }
+    bool taken = false;
+    ULONGLONG nextTry = GetTickCount64() + 750;
+    for (int guard = 0; guard < 400 && !taken; ++guard) {
+        if (GetTickCount64() >= nextTry) {
+            alignas(16) Delegate none[2] = {};
+            int r = 2;
+            __try {
+                const uint64_t orec = reinterpret_cast<LookRecordFn>(g_base + kRecordRva)(k16);
+                if (orec && readable(orec + 0x3D8, 8)) {
+                    const uint64_t stamp = rd64(orec + 0x3D8);
+                    r = reinterpret_cast<LookDressFn>(g_base + kDressRva)(obj, k16, 2, stamp, &none[0], &none[1]) ? 1 : 0;
+                } else {
+                    r = 2;
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                r = -1;
+            }
+            if (r == 1) {
+                taken = true;
+                break;
+            }
+            if (r < 0) break;
+            nextTry = GetTickCount64() + 250;
+        }
+        WAIT(50);
+    }
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "look: own look 0 (id %08X) on model %016llX: %s", id,
+                  static_cast<unsigned long long>(modelKey), taken ? "on" : "not taken");
+    logGame(buf);
+    if (!taken && why) *why = "the game did not take the look";
+    return taken;
+}
+
 // ---- Weapons ----
 
 bool pedHasWeapon(Entity ped, uint32_t hash) {

@@ -476,3 +476,5 @@ helper scripts for this game build.
 - BODY sliders are now saved for each story character: Jason and Lucia each keep their own body values, in settings.ini as body_j_* and body_l_*. Older body_* values load for both.
 - BODY sliders are held for the story character you play now, and switch to that character's own values when the game swaps characters.
 - BODY slider caps are wider: -2.00 to +5.00 instead of -0.50 to +1.50.
+## Version 0.9.62 (Repair Character Look: own look 0)
+- MODEL page has a new action: Repair Character Look (Own Look 0). It puts the character you play now into their own model's look 0 (the game's default whole look for that character). Use it on Lucia to fix an invisible body or head. Save the game after it works.
