@@ -148,6 +148,7 @@ bool g_keepClear = false;
 bool g_pedsFlee = false;
 bool g_revealActive = false;
 ULONGLONG g_revealAsked = 0;
+int g_placeIndex = 0;
 bool g_recoilWarned = false;
 bool g_effectApplied = false;
 bool g_firstPersonApplied = false;
@@ -473,6 +474,49 @@ constexpr int kOceanCount = 4;
 const char* const kClearRadiusNames[] = {"25 m", "50 m", "100 m", "250 m"};
 const float kClearRadiusVals[] = {25.0f, 50.0f, 100.0f, 250.0f};
 constexpr int kClearRadiusCount = 4;
+
+// Named places from the community map data (data/locations.txt, approx map positions).
+struct Place { const char* name; float x; float y; };
+const Place kPlaces[] = {
+    {"Ocean Beach Boardwalk", 1935.0f, 564.9f},
+    {"Vice Beach Police", 1494.9f, 400.2f},
+    {"Washington Beach", 1383.1f, 2579.0f},
+    {"Downtown Metro Station", -626.0f, 353.3f},
+    {"Leonida National Bank", -525.8f, -292.9f},
+    {"Vercetti Estate", 906.3f, 661.1f},
+    {"Vice City Oceanarium", 0.3f, -1754.0f},
+    {"Rivo Bridge", -106.5f, 1067.1f},
+    {"Vice City Airport Runway", -2860.3f, -273.3f},
+    {"VCIA Control Tower", -2382.9f, -775.3f},
+    {"Vice City Sign", -3767.2f, -462.0f},
+    {"Port Gellhorn Raceway", -6733.3f, 2325.4f},
+    {"Port Gellhorn Train Station", -6604.8f, 3593.3f},
+    {"Easy Inn Motel", -6113.6f, 4345.8f},
+    {"Ambrosia Police", -2838.8f, 4266.2f},
+    {"Ambrosia Medical Center", -2958.1f, 4498.4f},
+    {"Ambrosia Raceway", -2978.1f, 4644.7f},
+    {"Ambrosia Crystal Stadium", -2735.3f, 4693.6f},
+    {"Hamlet Main Prison", -2976.0f, -2860.5f},
+    {"Hamlet Police", -2645.9f, -3531.3f},
+    {"Capri Police Station", -7041.9f, 192.6f},
+    {"Leonida State Prison", -5045.4f, 1822.2f},
+    {"Lake Leonida", -1975.2f, 4731.9f},
+    {"Goose Key Air Station", -6956.5f, -6402.9f},
+    {"St. Lucia Lighthouse", 663.9f, 6330.8f},
+    {"Presidential Bunker", 131.8f, 5297.0f},
+    {"Grassrivers Visitor Center", -2670.7f, -4756.1f},
+};
+constexpr int kPlaceCount = static_cast<int>(sizeof(kPlaces) / sizeof(kPlaces[0]));
+const char* const* placeNames(int* count) {
+    static const char* names[kPlaceCount];
+    static bool ready = false;
+    if (!ready) {
+        for (int i = 0; i < kPlaceCount; ++i) names[i] = kPlaces[i].name;
+        ready = true;
+    }
+    if (count) *count = kPlaceCount;
+    return names;
+}
 constexpr int kAutoSpeedCount = 4;
 
 const char* const kStarNames[] = {"0 Stars", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars", "6 Stars"};
@@ -765,7 +809,8 @@ void saveSettings() {
                  "saved_z_2=%d\n"
                  "clear_radius=%d\n"
                  "keep_clear=%d\n"
-                 "peds_flee=%d\n",
+                 "peds_flee=%d\n"
+                 "place=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -795,7 +840,7 @@ void saveSettings() {
                  g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
                  g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
                  static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f),
-                 g_clearRadiusIndex, g_keepClear ? 1 : 0, g_pedsFlee ? 1 : 0);
+                 g_clearRadiusIndex, g_keepClear ? 1 : 0, g_pedsFlee ? 1 : 0, g_placeIndex);
     std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
                  g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
     std::fprintf(f, "ws_area=%d\nwpn_cat=%d\nwpn=%d\n", g_wsArea, g_wpnCatIndex, g_wpnIndex);
@@ -981,13 +1026,14 @@ void loadSettings() {
         else if (std::strcmp(key, "teleport_gun") == 0) g_teleportGun = value != 0;
         else if (std::strcmp(key, "zero_gravity") == 0) g_zeroGravity = value != 0;
         else if (std::strcmp(key, "freeze_weather") == 0) g_freezeWeather = value != 0;
-        else if (std::strcmp(key, "clear_radius") == 0) g_clearRadiusIndex = value;
-        else if (std::strcmp(key, "keep_clear") == 0) g_keepClear = value != 0;
-        else if (std::strcmp(key, "peds_flee") == 0) g_pedsFlee = value != 0;
         else if (std::strcmp(key, "custom_group") == 0) g_pedGroupIndex = value;
         else if (std::strcmp(key, "custom_model") == 0) g_pedModelIndex = value;
         else if (std::strcmp(key, "saved_model_slot") == 0) g_savedModelSlot = value;
         else if (std::strcmp(key, "outfit_slot") == 0) g_outfitSlot = value;
+        if (std::strcmp(key, "clear_radius") == 0) g_clearRadiusIndex = value;
+        else if (std::strcmp(key, "keep_clear") == 0) g_keepClear = value != 0;
+        else if (std::strcmp(key, "peds_flee") == 0) g_pedsFlee = value != 0;
+        else if (std::strcmp(key, "place") == 0) g_placeIndex = value;
         if (std::strncmp(key, "saved_model_", 12) == 0) {
             const int slot = std::atoi(key + 12);
             if (slot >= 0 && slot < 4) {
@@ -1019,6 +1065,7 @@ void loadSettings() {
     if (g_outfitSlot < 0 || g_outfitSlot >= 5) g_outfitSlot = 0;
     if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
     if (g_clearRadiusIndex < 0 || g_clearRadiusIndex >= kClearRadiusCount) g_clearRadiusIndex = 2;
+    if (g_placeIndex < 0 || g_placeIndex >= kPlaceCount) g_placeIndex = 0;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
     if (g_wantedLevel < 0 || g_wantedLevel >= kStarCount) g_wantedLevel = 0;
@@ -3104,6 +3151,46 @@ void actUp25() {
     setStatus(game::teleportToPos(p) ? "Moved up 25 m." : "No player.");
 }
 
+void actUndoTeleport() {
+    float d = 0.0f;
+    if (!game::undoTeleport(&d)) {
+        setStatus("No teleport to undo.");
+        return;
+    }
+    char buf[96];
+    if (d < 1000.0f) std::snprintf(buf, sizeof(buf), "Went back %.0f m.", d);
+    else std::snprintf(buf, sizeof(buf), "Went back %.1f km.", d / 1000.0f);
+    setStatus(buf);
+}
+
+void actMoveForward25() { setStatus(game::moveRelative(25.0f, 0.0f, 0.0f) ? "Moved forward 25 m." : "No player."); }
+
+void actMoveBack10() { setStatus(game::moveRelative(-10.0f, 0.0f, 0.0f) ? "Moved back 10 m." : "No player."); }
+
+void actMoveLeft10() { setStatus(game::moveRelative(0.0f, -10.0f, 0.0f) ? "Moved left 10 m." : "No player."); }
+
+void actMoveRight10() { setStatus(game::moveRelative(0.0f, 10.0f, 0.0f) ? "Moved right 10 m." : "No player."); }
+
+void actMoveUp100() { setStatus(game::moveRelative(0.0f, 0.0f, 100.0f) ? "Moved up 100 m." : "No player."); }
+
+void actTeleportPlace() {
+    if (g_placeIndex < 0 || g_placeIndex >= kPlaceCount) g_placeIndex = 0;
+    const Place& pl = kPlaces[g_placeIndex];
+    char buf[128];
+    if (game::teleportToGround(pl.x, pl.y)) std::snprintf(buf, sizeof(buf), "Teleported to %s.", pl.name);
+    else std::snprintf(buf, sizeof(buf), "No player.");
+    setStatus(buf);
+}
+
+void actTeleportLastSpawn() {
+    if (!game::exists(g_lastSpawn)) {
+        setStatus("No spawned car to go to.");
+        return;
+    }
+    const Vector3 p = game::coords(g_lastSpawn);
+    setStatus(game::teleportToPos(p) ? "Teleported to your last spawned car." : "No player.");
+}
+
 void actDeleteTrains() {
     setStatus(game::deleteAllTrains() ? "All trains removed." : "Delete All Trains is not available.");
 }
@@ -5024,6 +5111,25 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "TELEPORT TOOLS";
+        page.items.push_back(MenuItem::makeAction("Undo Last Teleport", actUndoTeleport));
+        page.items.push_back(MenuItem::makeAction("Move Forward 25 m", actMoveForward25));
+        page.items.push_back(MenuItem::makeAction("Move Back 10 m", actMoveBack10));
+        page.items.push_back(MenuItem::makeAction("Move Left 10 m", actMoveLeft10));
+        page.items.push_back(MenuItem::makeAction("Move Right 10 m", actMoveRight10));
+        page.items.push_back(MenuItem::makeAction("Move Up 100 m", actMoveUp100));
+        page.items.push_back(MenuItem::makeAction("Go to Last Spawned Car", actTeleportLastSpawn));
+        move.pages.push_back(page);
+    }
+    {
+        MenuPage page;
+        page.name = "PLACES";
+        page.items.push_back(MenuItem::makeDynamicChoice("Place", &g_placeIndex, placeNames));
+        page.items.push_back(MenuItem::makeAction("Teleport to Place", actTeleportPlace));
+        move.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "SAVED POSITIONS";
         page.items.push_back(MenuItem::makeAction("Save Current Position", actSavePos));
         page.items.push_back(MenuItem::makeAction("Go to Saved Position", actGoSavedPos));
@@ -5727,6 +5833,13 @@ void onChoiceChanged(const MenuItem& it) {
     if (it.choice == &g_clearRadiusIndex) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "Clear radius: %s.", kClearRadiusNames[g_clearRadiusIndex]);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_placeIndex) {
+        if (g_placeIndex < 0 || g_placeIndex >= kPlaceCount) g_placeIndex = 0;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Place: %s.", kPlaces[g_placeIndex].name);
         setStatus(buf);
         return;
     }

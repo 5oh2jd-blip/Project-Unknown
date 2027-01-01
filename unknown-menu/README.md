@@ -484,3 +484,7 @@ helper scripts for this game build.
 - ENVIRONMENT: new Keep Area Clear toggle clears traffic & peds around you every 1.5 s (same radius as Clear Radius).
 - ENVIRONMENT: new Peds Flee From You toggle makes ambient peds run from you.
 - POPULATION & FX: new Reveal Map action clears the fog from the pause map. Press it twice within 4 s to confirm; the game saves the cleared fog.
+## Version 0.9.66 (more teleport options)
+- TELEPORT: new TELEPORT TOOLS page with Undo Last Teleport (goes back to where you were before your last teleports, up to 10), Move Forward 25 m, Move Back 10 m, Move Left 10 m, Move Right 10 m, Move Up 100 m and Go to Last Spawned Car.
+- TELEPORT: new PLACES page with 27 named places from the community map data (Ocean Beach Boardwalk, Vercetti Estate, Vice City Airport Runway, Port Gellhorn Raceway, Ambrosia Medical Center, Hamlet Main Prison, St. Lucia Lighthouse and more). Pick a place, then press Teleport to Place. It finds the ground at that map position.
+- Every teleport (waypoint, saved positions, place, aim point, nearest road, step moves, 4000 m) now remembers where you came from for Undo Last Teleport.

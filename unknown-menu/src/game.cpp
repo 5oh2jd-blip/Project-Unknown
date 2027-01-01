@@ -676,6 +676,42 @@ bool deleteEntitySafe(Entity e) {
     return true;
 }
 
+// ---- Teleport undo stack: where you were before the last teleports (newest first) ----
+struct TeleSpot {
+    Vector3 p;
+    float h;
+};
+TeleSpot g_undoSpots[10];
+int g_undoCount = 0;
+
+void rememberSpot() {
+    Entity target = playerVehicle();
+    if (!target.valid()) target = playerPed();
+    if (!exists(target)) return;
+    for (int i = 9; i > 0; --i) g_undoSpots[i] = g_undoSpots[i - 1];
+    g_undoSpots[0].p = coords(target);
+    g_undoSpots[0].h = heading(target);
+    if (g_undoCount < 10) ++g_undoCount;
+}
+
+bool undoTeleport(float* distanceOut) {
+    if (g_undoCount <= 0) return false;
+    const TeleSpot s = g_undoSpots[0];
+    for (int i = 1; i < g_undoCount; ++i) g_undoSpots[i - 1] = g_undoSpots[i];
+    --g_undoCount;
+    Entity target = playerVehicle();
+    if (!target.valid()) target = playerPed();
+    if (!exists(target)) return false;
+    if (distanceOut) {
+        const Vector3 here = coords(target);
+        const float dx = here.x - s.p.x, dy = here.y - s.p.y, dz = here.z - s.p.z;
+        *distanceOut = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, s.p);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, s.p, false, false, false, s.h);
+    return true;
+}
+
 bool teleportToWaypoint() {
     if (!callNative<bool>(N_IS_WAYPOINT_ACTIVE)) return false;
     Vector3 p = callNative<Vector3>(N_GET_WAYPOINT_COORDS);
@@ -686,6 +722,7 @@ bool teleportToWaypoint() {
         target = playerPed();
         if (!exists(target)) return false;
     }
+    rememberSpot();
     callNative<void>(N_REQUEST_COLLISION_AT_COORD, p);
     callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
     return true;
@@ -697,6 +734,7 @@ bool teleportForward() {
         target = playerPed();
         if (!exists(target)) return false;
     }
+    rememberSpot();
     const float yaw = camRot().z * 0.01745329252f;
     Vector3 p = coords(target);
     p.x += -std::sin(yaw) * 6.0f;
@@ -712,9 +750,56 @@ bool nudgeUp(float meters) {
         target = playerPed();
         if (!exists(target)) return false;
     }
+    rememberSpot();
     Vector3 p = coords(target);
     p.z += meters;
     callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+bool moveRelative(float forward, float right, float up) {
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    const float yaw = camRot().z * 0.01745329252f;
+    const float fx = -std::sin(yaw), fy = std::cos(yaw);
+    const float rx = fy, ry = -fx;
+    rememberSpot();
+    Vector3 p = coords(target);
+    p.x += fx * forward + rx * right;
+    p.y += fy * forward + ry * right;
+    p.z += up;
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, p);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
+    return true;
+}
+
+bool teleportToGround(float x, float y) {
+    Entity target = playerVehicle();
+    if (!target.valid()) {
+        target = playerPed();
+        if (!exists(target)) return false;
+    }
+    const Vector3 here = coords(target);
+    float gz = here.z;
+    if (nativeExists(0x12754704D63DB404ULL)) {
+        const float z = callNative<float>(0x12754704D63DB404ULL, x, y);
+        if (std::isfinite(z) && z > -100.0f && z < 2000.0f) gz = z;
+    }
+    rememberSpot();
+    Vector3 dest{};
+    dest.x = x;
+    dest.y = y;
+    dest.z = gz + 1.5f;
+    callNative<void>(N_REQUEST_COLLISION_AT_COORD, dest);
+    callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, dest, false, false, false, 0.0f);
+    if (callNative<bool>(N_IS_ENTITY_A_VEHICLE, target)) {
+        callNative<bool>(N_SET_VEHICLE_ON_GROUND_PROPERLY, target, false, 0, false);
+    } else if (nativeExists(0x6188D2D66A786EC4ULL)) {
+        callNative<bool>(0x6188D2D66A786EC4ULL, target, false);
+    }
     return true;
 }
 
@@ -1302,6 +1387,7 @@ bool teleportToPos(Vector3 p) {
         target = playerPed();
         if (!exists(target)) return false;
     }
+    rememberSpot();
     callNative<void>(N_REQUEST_COLLISION_AT_COORD, p);
     callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, p, false, false, false, 0.0f);
     return true;
@@ -1581,6 +1667,7 @@ bool teleportToNearestRoad() {
         }
     }
     if (!found) return false;
+    rememberSpot();
     callNative<void>(N_REQUEST_COLLISION_AT_COORD, dest);
     callNative<void>(N_SET_ENTITY_COORDS_NO_OFFSET, target, dest, false, false, false, h);
     if (callNative<bool>(N_IS_ENTITY_A_VEHICLE, target)) {
