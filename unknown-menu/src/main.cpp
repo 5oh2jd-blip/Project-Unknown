@@ -1145,8 +1145,20 @@ const char* const kSavedSlotNames[kSavedModelSlotCount] = {"Slot 1", "Slot 2", "
 const char* const kGenderNames[] = {"All", "Men", "Women"};
 constexpr int kGenderCount = 3;
 
-uint32_t g_outfitIds[kOutfitSlotCount] = {};
-uint32_t g_backupOutfit = 0;
+// Saved look: every worn piece with the game's own 12-byte key, put on by key.
+// (ViceHook outfitApply said ok but did not change the look on this build.)
+struct SnapPiece {
+    uint32_t item = 0;
+    uint32_t category = 0;
+    uint8_t key[12] = {};
+    bool hasKey = false;
+};
+struct SnapOutfit {
+    std::vector<SnapPiece> pieces;
+    bool valid = false;
+};
+SnapOutfit g_outfitSnaps[kOutfitSlotCount];
+SnapOutfit g_backupOutfit;
 bool g_haveBackupOutfit = false;
 bool g_haveOwnPed = false;
 Entity g_ownPed{};
@@ -1702,21 +1714,82 @@ const char* const* npcHairOptions(int* count) {
     return g_npchairPtrs.data();
 }
 
+SnapOutfit snapSave(Entity ped) {
+    SnapOutfit s;
+    if (!game::exists(ped)) return s;
+    VhWornKey keys[160] = {};
+    int n = pedWornKeys(ped, keys, 160);
+    if (n <= 0) return s;
+    if (n > 160) n = 160;
+    for (int i = 0; i < n; ++i) {
+        if (!keys[i].item) continue;
+        SnapPiece p;
+        p.item = keys[i].item;
+        p.category = keys[i].category;
+        p.hasKey = keys[i].hasKey != 0;
+        if (p.hasKey) std::memcpy(p.key, keys[i].key, 12);
+        s.pieces.push_back(p);
+    }
+    s.valid = !s.pieces.empty();
+    return s;
+}
+
+bool snapApply(Entity ped, const SnapOutfit& s) {
+    if (!s.valid || !game::exists(ped)) return false;
+    auto wanted = [&](uint32_t item, const uint8_t* key, bool* sameKey) {
+        for (const SnapPiece& p : s.pieces) {
+            if (p.item != item) continue;
+            if (sameKey) *sameKey = p.hasKey && std::memcmp(p.key, key, 12) == 0;
+            return true;
+        }
+        return false;
+    };
+    VhWornKey cur[160] = {};
+    int n = pedWornKeys(ped, cur, 160);
+    if (n < 0) n = 0;
+    if (n > 160) n = 160;
+    int removed = 0, put = 0, failed = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!cur[i].item) continue;
+        bool sameKey = false;
+        const bool keep = wanted(cur[i].item, cur[i].key, &sameKey) && sameKey;
+        if (!keep && pedWornRemove(ped, cur[i].item)) ++removed;
+    }
+    if (removed > 0) WAIT(0);
+    for (const SnapPiece& p : s.pieces) {
+        if (!p.hasKey) continue;
+        if (game::pedWearsItem(ped, p.item)) continue;
+        if (game::wearItemByKey(ped, p.key)) ++put;
+        else ++failed;
+    }
+    char dbg[128];
+    std::snprintf(dbg, sizeof(dbg), "outfit: pieces %d, removed %d, put %d, failed %d",
+                  static_cast<int>(s.pieces.size()), removed, put, failed);
+    appendLog(dbg);
+    if (failed > 0) return false;
+    for (const SnapPiece& p : s.pieces) {
+        if (p.hasKey && !game::pedWearsItem(ped, p.item)) return false;
+    }
+    return true;
+}
+
 void ensureBackupOutfit(Entity ped) {
     if (g_haveBackupOutfit) return;
-    const uint32_t id = outfitSave(ped);
-    if (id) {
-        g_backupOutfit = id;
+    SnapOutfit s = snapSave(ped);
+    if (s.valid) {
+        g_backupOutfit = std::move(s);
         g_haveBackupOutfit = true;
         appendLog("look: original outfit saved");
     }
 }
 
 bool applyFullLook(Entity target, Entity ped) {
-    const uint32_t id = outfitSave(target);
-    if (!id) return false;
-    const bool ok = outfitApply(ped, id) != 0;
-    outfitRelease(id);
+    SnapOutfit s = snapSave(target);
+    if (!s.valid) {
+        appendLog("look: full copy failed");
+        return false;
+    }
+    const bool ok = snapApply(ped, s);
     appendLog(ok ? "look: full copy ok" : "look: full copy failed");
     return ok;
 }
@@ -2056,44 +2129,43 @@ void actSaveOutfitSlot() {
     if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) return;
-    const uint32_t id = outfitSave(ped);
-    if (!id) {
+    SnapOutfit s = snapSave(ped);
+    if (!s.valid) {
         setStatus("Could not save this outfit.");
         appendLog("outfit: save failed");
         return;
     }
-    if (g_outfitIds[g_outfitSlot]) outfitRelease(g_outfitIds[g_outfitSlot]);
-    g_outfitIds[g_outfitSlot] = id;
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Outfit saved to %s.", kOutfitSlotNames[g_outfitSlot]);
+    char buf[96];
+    const int count = static_cast<int>(s.pieces.size());
+    g_outfitSnaps[g_outfitSlot] = std::move(s);
+    std::snprintf(buf, sizeof(buf), "Outfit saved to %s (%d pieces).", kOutfitSlotNames[g_outfitSlot], count);
     setStatus(buf);
     appendLog(buf);
 }
 
 void actWearOutfitSlot() {
     if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
-    if (!g_outfitIds[g_outfitSlot]) {
+    if (!g_outfitSnaps[g_outfitSlot].valid) {
         setStatus("That outfit slot is empty. Save an outfit first.");
         return;
     }
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) return;
     ensureBackupOutfit(ped);
-    const bool ok = outfitApply(ped, g_outfitIds[g_outfitSlot]) != 0;
+    const bool ok = snapApply(ped, g_outfitSnaps[g_outfitSlot]);
     char dbg[96];
     std::snprintf(dbg, sizeof(dbg), "outfit: wear %s ok=%d", kOutfitSlotNames[g_outfitSlot], ok ? 1 : 0);
     appendLog(dbg);
-    setStatus(ok ? "Outfit put on." : "The game could not put on that outfit.");
+    setStatus(ok ? "Outfit put on." : "The game could not put on all pieces of that outfit.");
 }
 
 void actClearOutfitSlot() {
     if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
-    if (!g_outfitIds[g_outfitSlot]) {
+    if (!g_outfitSnaps[g_outfitSlot].valid) {
         setStatus("That outfit slot is already empty.");
         return;
     }
-    outfitRelease(g_outfitIds[g_outfitSlot]);
-    g_outfitIds[g_outfitSlot] = 0;
+    g_outfitSnaps[g_outfitSlot] = SnapOutfit{};
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s cleared.", kOutfitSlotNames[g_outfitSlot]);
     setStatus(buf);
@@ -2106,15 +2178,16 @@ void actSaveNearestOutfitToSlot() {
         return;
     }
     if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
-    const uint32_t id = outfitSave(t);
-    if (!id) {
+    SnapOutfit s = snapSave(t);
+    if (!s.valid) {
         setStatus("Could not save their clothes.");
         return;
     }
-    if (g_outfitIds[g_outfitSlot]) outfitRelease(g_outfitIds[g_outfitSlot]);
-    g_outfitIds[g_outfitSlot] = id;
+    const int count = static_cast<int>(s.pieces.size());
+    g_outfitSnaps[g_outfitSlot] = std::move(s);
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "Nearest person's clothes saved to %s.", kOutfitSlotNames[g_outfitSlot]);
+    std::snprintf(buf, sizeof(buf), "Nearest person's clothes saved to %s (%d pieces).", kOutfitSlotNames[g_outfitSlot],
+                  count);
     setStatus(buf);
     appendLog(buf);
 }
@@ -2128,13 +2201,12 @@ void actWearNearestClothes() {
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) return;
     ensureBackupOutfit(ped);
-    const uint32_t id = outfitSave(t);
-    if (!id) {
+    SnapOutfit s = snapSave(t);
+    if (!s.valid) {
         setStatus("Could not copy their clothes.");
         return;
     }
-    const bool ok = outfitApply(ped, id) != 0;
-    outfitRelease(id);
+    const bool ok = snapApply(ped, s);
     appendLog(ok ? "look: nearest clothes ok" : "look: nearest clothes failed");
     setStatus(ok ? "You wear the nearest person's clothes." : "Could not copy their clothes.");
 }
@@ -2159,7 +2231,7 @@ void actRestoreOriginalOutfit() {
     }
     const Entity ped = game::playerPed();
     if (!game::exists(ped)) return;
-    const bool ok = outfitApply(ped, g_backupOutfit) != 0;
+    const bool ok = snapApply(ped, g_backupOutfit);
     appendLog(ok ? "outfit: restore original ok" : "outfit: restore original failed");
     setStatus(ok ? "Your original outfit is back." : "The game could not restore your outfit.");
 }
@@ -6449,6 +6521,11 @@ void tickApply() {
     if (!g_noclip) {
         if (g_runSpeedIndex > 0) game::runSpeedTick(ped, kRunVals[g_runSpeedIndex], dt);
         if (g_superJump) game::superJumpTick(ped, kJumpVals[g_jumpHeightIndex], g_jumpForward, g_explosiveLanding);
+    }
+    if (!g_state.open) {
+        game::dashTick(ped, dt);
+        game::skyLeapTick(ped, dt);
+        game::gravityWellTick(dt);
     }
     Entity tuneVeh = game::playerVehicle();
     g_speedMps = game::vehicleSpeed(tuneVeh);

@@ -492,3 +492,8 @@ helper scripts for this game build.
 - CUSTOMIZATION has a new NPC HAIR page. It lists the 68 NPC hair styles from Save Garage (locs, twists, braids, cornrows & named character hair), with NPC Hair Body filter (All, Men, Women).
 - NPC HAIR has Search NPC Hair by Name..., a NPC Hair Style list and Wear Selected NPC Hair. Wearing an NPC hair style takes off your current hair first, like the HAIR page.
 - NPC hair list & search results show NPC hair styles: 68, and log savegarage: npc hair ... to menu.log.
+## Version 0.9.68 (Powers & Wardrobe fixes)
+- POWERS fixed. The game drops a set velocity on the player a moment after it starts, so Air Glide, Velocity Dash, Sky Leap & Zero Gravity now push the player each frame. Zero Gravity floats you up while you hold Space (gravity off keeps you hovering).
+- Gravity Well fixed. The game create-well call failed every time, so the well now pulls nearby peds & vehicles toward the point 14 m ahead of the camera for 8 seconds.
+- WARDROBE outfits fixed. Outfit slots now save every worn piece with its item key and put the pieces back by key. Wear Outfit from Slot, Restore Original Outfit, Wear Nearest Person's Clothes & Full Look use the same way.
+- Outfit logs now read outfit: pieces N, removed N, put N, failed N. menu.log also has power: sky leap, dash: 26 m/s, gravity: well spawned, zerog: float up & glide: start.

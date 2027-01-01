@@ -124,6 +124,7 @@ bool clearPedsNearPlayer(float radius);
 void explosivePunchTick(Entity ped, bool on, float dt);
 void airGlideTick(Entity ped, bool on, float dt);
 bool velocityDash(Entity ped);
+void dashTick(Entity ped, float dt);
 bool teleportToNearestRoad();
 bool bringLastVehicle();
 void vehicleInvisibleTick(Entity veh, bool on);
@@ -136,6 +137,7 @@ bool smashVehicleWindows();
 void zeroGravityTick(Entity ped, bool on, float dt);
 bool spawnGravityWell();
 void clearGravityWell();
+void gravityWellTick(float dt);
 bool moveRelative(float forward, float right, float up);
 bool undoTeleport(float* distanceOut);
 bool teleportToGround(float x, float y);
@@ -149,6 +151,7 @@ bool fillPopulation();
 
 // Batch: powers fix and movement extras.
 bool launchUp(Entity ped, float speed);
+void skyLeapTick(Entity ped, float dt);
 bool teleportToAimPoint();
 bool deleteAllTrains();
 
