@@ -520,3 +520,8 @@ helper scripts for this game build.
 - At start-up the menu checks the ViceHook functions it uses (59 exports), key ViceHook features, the game build & its 205 game native ids. It writes one short report to menu.log, with `selftest:` lines.
 - Each missing native or ViceHook function gets its own line. The last line says `selftest: result all OK` or `selftest: result N problems`.
 - The report also shows if the player ped was found, the number of input hooks, and if the VISE core weapon tuning export is ready.
+## Version 0.9.75 (Full look presets)
+- CUSTOMIZATION has a new FULL LOOKS page: Look Slot (Look 1 to Look 5), Save Full Look to Slot, Wear Full Look from Slot & Clear Look Slot. Press Enter / A on the slot to wear it.
+- One slot keeps the whole look: worn clothes & hair pieces, the 36 body slider values, & the jiggle toggle with its area & strength. Wearing a look puts the clothes & hair back, sets every body slider (parts not in the look go back to 0) & uses the saved jiggle settings.
+- Looks are kept in `Project Unknown/looks.ini` and stay after a restart.
+- Body sliders now also hold reset (0) values for the character each frame.

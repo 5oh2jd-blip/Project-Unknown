@@ -1297,6 +1297,118 @@ struct SnapOutfit {
 SnapOutfit g_outfitSnaps[kOutfitSlotCount];
 SnapOutfit g_backupOutfit;
 bool g_haveBackupOutfit = false;
+
+// Full look slots: clothes (incl. hair), body sliders, jiggle settings. Kept in looks.ini.
+constexpr int kLookSlotCount = 5;
+const char* const kLookSlotNames[kLookSlotCount] = {"Look 1", "Look 2", "Look 3", "Look 4", "Look 5"};
+struct LookSlot {
+    bool valid = false;
+    int charIdx = -1;  // 0 Jason, 1 Lucia, -1 another model
+    std::vector<SnapPiece> pieces;
+    uint8_t bodySet[kBodySliderCount] = {};
+    float bodyVal[kBodySliderCount] = {};
+    bool jiggle = false;
+    int jiggleArea = 0;
+    int jiggleStrength = 1;
+};
+LookSlot g_lookSlots[kLookSlotCount];
+int g_lookSlot = 0;
+
+std::wstring looksFilePath() { return g_dataDir + L"looks.ini"; }
+
+void saveLooks() {
+    if (g_dataDir.empty()) return;
+    FILE* f = _wfopen(looksFilePath().c_str(), L"wb");
+    if (!f) return;
+    for (int s = 0; s < kLookSlotCount; ++s) {
+        const LookSlot& L = g_lookSlots[s];
+        std::fprintf(f, "valid_%d=%d\nchar_%d=%d\njiggle_%d=%d\njiggle_area_%d=%d\njiggle_strength_%d=%d\n", s,
+                     L.valid ? 1 : 0, s, L.charIdx, s, L.jiggle ? 1 : 0, s, L.jiggleArea, s, L.jiggleStrength);
+        for (int i = 0; i < kBodySliderCount; ++i) {
+            if (L.bodySet[i])
+                std::fprintf(f, "body_%d_%d=%d\n", s, i, static_cast<int>(std::lround(L.bodyVal[i] * 100.0f)));
+        }
+        for (size_t p = 0; p < L.pieces.size(); ++p) {
+            const SnapPiece& pc = L.pieces[p];
+            char hex[25] = {};
+            for (int b = 0; b < 12; ++b) std::snprintf(hex + b * 2, 3, "%02X", pc.key[b]);
+            std::fprintf(f, "piece_%d_%d=%08X|%08X|%d|%s\n", s, static_cast<int>(p), pc.item, pc.category,
+                         pc.hasKey ? 1 : 0, hex);
+        }
+    }
+    std::fclose(f);
+}
+
+void loadLooks() {
+    for (int s = 0; s < kLookSlotCount; ++s) g_lookSlots[s] = LookSlot{};
+    if (g_dataDir.empty()) return;
+    FILE* f = _wfopen(looksFilePath().c_str(), L"rb");
+    if (!f) return;
+    char line[240];
+    while (std::fgets(line, sizeof(line), f)) {
+        char* eq = std::strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char* key = line;
+        while (*key == ' ' || *key == '\t') ++key;
+        char* end = key + std::strlen(key);
+        while (end > key && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) --end;
+        *end = '\0';
+        const char* val = eq + 1;
+        int s = -1;
+        if (std::sscanf(key, "jiggle_area_%d", &s) == 1) {
+            if (s >= 0 && s < kLookSlotCount) g_lookSlots[s].jiggleArea = std::atoi(val);
+        } else if (std::sscanf(key, "jiggle_strength_%d", &s) == 1) {
+            if (s >= 0 && s < kLookSlotCount) g_lookSlots[s].jiggleStrength = std::atoi(val);
+        } else if (std::sscanf(key, "jiggle_%d", &s) == 1) {
+            if (s >= 0 && s < kLookSlotCount) g_lookSlots[s].jiggle = std::atoi(val) != 0;
+        } else if (std::sscanf(key, "valid_%d", &s) == 1) {
+            if (s >= 0 && s < kLookSlotCount) g_lookSlots[s].valid = std::atoi(val) != 0;
+        } else if (std::sscanf(key, "char_%d", &s) == 1) {
+            if (s >= 0 && s < kLookSlotCount) g_lookSlots[s].charIdx = std::atoi(val);
+        } else if (std::strncmp(key, "body_", 5) == 0) {
+            int slot = -1, bi = -1;
+            if (std::sscanf(key, "body_%d_%d", &slot, &bi) == 2 && slot >= 0 && slot < kLookSlotCount && bi >= 0 &&
+                bi < kBodySliderCount) {
+                float v = static_cast<float>(std::atoi(val)) / 100.0f;
+                if (v < kBodyMin) v = kBodyMin;
+                if (v > kBodyMax) v = kBodyMax;
+                g_lookSlots[slot].bodyVal[bi] = v;
+                g_lookSlots[slot].bodySet[bi] = 1;
+            }
+        } else if (std::strncmp(key, "piece_", 6) == 0) {
+            int slot = -1, pi = -1;
+            if (std::sscanf(key, "piece_%d_%d", &slot, &pi) != 2 || slot < 0 || slot >= kLookSlotCount || pi < 0 || pi > 64)
+                continue;
+            unsigned int item = 0, cat = 0, has = 0;
+            char hex[32] = {};
+            if (std::sscanf(val, "%x|%x|%d|%31s", &item, &cat, &has, hex) < 3) continue;
+            SnapPiece pc;
+            pc.item = item;
+            pc.category = cat;
+            pc.hasKey = has != 0;
+            if (pc.hasKey) {
+                if (std::strlen(hex) < 24) continue;
+                for (int b = 0; b < 12; ++b) {
+                    unsigned int byte = 0;
+                    char two[3] = {hex[b * 2], hex[b * 2 + 1], '\0'};
+                    if (std::sscanf(two, "%x", &byte) != 1) byte = 0;
+                    pc.key[b] = static_cast<uint8_t>(byte);
+                }
+            }
+            std::vector<SnapPiece>& vec = g_lookSlots[slot].pieces;
+            if (static_cast<size_t>(pi) == vec.size() && vec.size() < 64) vec.push_back(pc);
+            else if (static_cast<size_t>(pi) < vec.size()) vec[pi] = pc;
+        }
+    }
+    std::fclose(f);
+    for (int s = 0; s < kLookSlotCount; ++s) {
+        LookSlot& L = g_lookSlots[s];
+        if (L.jiggleArea < 0 || L.jiggleArea >= kJiggleAreaCount) L.jiggleArea = 0;
+        if (L.jiggleStrength < 0 || L.jiggleStrength >= kJiggleStrengthCount) L.jiggleStrength = 1;
+    }
+}
+
 bool g_haveOwnPed = false;
 Entity g_ownPed{};
 Entity g_modelPed{};
@@ -2307,6 +2419,107 @@ void actClearOutfitSlot() {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s cleared.", kOutfitSlotNames[g_outfitSlot]);
     setStatus(buf);
+}
+
+void actSaveLookSlot() {
+    if (g_lookSlot < 0 || g_lookSlot >= kLookSlotCount) g_lookSlot = 0;
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    SnapOutfit s = snapSave(ped);
+    LookSlot L;
+    L.pieces = s.pieces;
+    const int w = game::storyCharacter(ped);
+    L.charIdx = w;
+    const int bw = (w == 0 || w == 1) ? w : bodyWho();
+    int bodyCount = 0;
+    for (int i = 0; i < kBodySliderCount; ++i) {
+        L.bodySet[i] = g_bodySet[bw][i];
+        L.bodyVal[i] = g_bodyVal[bw][i];
+        if (L.bodySet[i]) ++bodyCount;
+    }
+    L.jiggle = g_jiggle;
+    L.jiggleArea = g_jiggleAreaIndex;
+    L.jiggleStrength = g_jiggleStrengthIndex;
+    L.valid = !L.pieces.empty() || bodyCount > 0;
+    if (!L.valid) {
+        setStatus("Nothing to save. Wear something or set a body slider first.");
+        return;
+    }
+    const int pieces = static_cast<int>(L.pieces.size());
+    g_lookSlots[g_lookSlot] = std::move(L);
+    saveLooks();
+    char buf[140];
+    std::snprintf(buf, sizeof(buf), "Full look saved to %s (%d pieces, %d body parts).", kLookSlotNames[g_lookSlot], pieces,
+                  bodyCount);
+    setStatus(buf);
+    char dbg[200];
+    std::snprintf(dbg, sizeof(dbg), "lookpreset: save %s pieces=%d body=%d char=%d jiggle=%d", kLookSlotNames[g_lookSlot],
+                  pieces, bodyCount, w, g_jiggle ? 1 : 0);
+    appendLog(dbg);
+}
+
+void actWearLookSlot() {
+    if (g_lookSlot < 0 || g_lookSlot >= kLookSlotCount) g_lookSlot = 0;
+    const LookSlot& L = g_lookSlots[g_lookSlot];
+    if (!L.valid) {
+        setStatus("That look slot is empty. Save a full look first.");
+        return;
+    }
+    const Entity ped = game::playerPed();
+    if (!game::exists(ped)) {
+        setStatus("No player ped.");
+        return;
+    }
+    ensureBackupOutfit(ped);
+    bool clothesOk = true;
+    if (!L.pieces.empty()) {
+        SnapOutfit s;
+        s.pieces = L.pieces;
+        s.valid = true;
+        clothesOk = snapApply(ped, s);
+    }
+    int bodyApplied = 0;
+    const int w = game::storyCharacter(ped);
+    if (w == 0 || w == 1) {
+        for (int i = 0; i < kBodySliderCount; ++i) {
+            const float v = L.bodySet[i] ? L.bodyVal[i] : 0.0f;
+            g_bodyVal[w][i] = v;
+            g_bodySet[w][i] = 1;
+            if (bodyApplySlider(ped, i, v)) ++bodyApplied;
+        }
+        updateBodyLabels();
+    }
+    g_jiggle = L.jiggle;
+    g_jiggleAreaIndex = L.jiggleArea;
+    g_jiggleStrengthIndex = L.jiggleStrength;
+    saveSettings();
+    rebuildWornList();
+    char dbg[200];
+    std::snprintf(dbg, sizeof(dbg), "lookpreset: wear %s clothes=%d body=%d/%d jiggle=%d", kLookSlotNames[g_lookSlot],
+                  clothesOk ? 1 : 0, bodyApplied, kBodySliderCount, g_jiggle ? 1 : 0);
+    appendLog(dbg);
+    if (!clothesOk) setStatus("The game could not put on all clothes of that look.");
+    else if (w != 0 && w != 1) setStatus("Look put on. Body sliders need Jason or Lucia; jiggle settings are set.");
+    else setStatus("Full look put on.");
+}
+
+void actClearLookSlot() {
+    if (g_lookSlot < 0 || g_lookSlot >= kLookSlotCount) g_lookSlot = 0;
+    if (!g_lookSlots[g_lookSlot].valid) {
+        setStatus("That look slot is already empty.");
+        return;
+    }
+    g_lookSlots[g_lookSlot] = LookSlot{};
+    saveLooks();
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%s cleared.", kLookSlotNames[g_lookSlot]);
+    setStatus(buf);
+    char dbg[96];
+    std::snprintf(dbg, sizeof(dbg), "lookpreset: clear %s", kLookSlotNames[g_lookSlot]);
+    appendLog(dbg);
 }
 
 void actSaveNearestOutfitToSlot() {
@@ -5132,6 +5345,15 @@ void buildMenu() {
     }
     {
         MenuPage page;
+        page.name = "FULL LOOKS";
+        page.items.push_back(MenuItem::makeChoice("Look Slot", &g_lookSlot, kLookSlotNames, kLookSlotCount));
+        page.items.push_back(MenuItem::makeAction("Save Full Look to Slot", actSaveLookSlot));
+        page.items.push_back(MenuItem::makeAction("Wear Full Look from Slot", actWearLookSlot));
+        page.items.push_back(MenuItem::makeAction("Clear Look Slot", actClearLookSlot));
+        custom.pages.push_back(page);
+    }
+    {
+        MenuPage page;
         page.name = "WORN PIECES";
         page.items.push_back(MenuItem::makeAction("Remove Hat, Glasses, Helmet", actRemoveHeadAccessories));
         page.items.push_back(MenuItem::makeAction("Refresh Worn Pieces", actRefreshWorn));
@@ -6069,6 +6291,17 @@ void onChoiceChanged(const MenuItem& it) {
         setStatus(buf);
         return;
     }
+    if (it.choice == &g_lookSlot) {
+        if (g_lookSlot < 0 || g_lookSlot >= kLookSlotCount) g_lookSlot = 0;
+        char buf[96];
+        if (g_lookSlots[g_lookSlot].valid)
+            std::snprintf(buf, sizeof(buf), "%s: %d pieces saved.", kLookSlotNames[g_lookSlot],
+                          static_cast<int>(g_lookSlots[g_lookSlot].pieces.size()));
+        else
+            std::snprintf(buf, sizeof(buf), "Look slot: %s (empty).", kLookSlotNames[g_lookSlot]);
+        setStatus(buf);
+        return;
+    }
     if (it.choice == &g_outfitSlot) {
         if (g_outfitSlot < 0 || g_outfitSlot >= kOutfitSlotCount) g_outfitSlot = 0;
         char buf[64];
@@ -6433,6 +6666,10 @@ void useItem(MenuItem& it, int adjust) {
         }
         if (adjust == 0 && it.choice == &g_outfitSlot) {
             actWearOutfitSlot();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_lookSlot) {
+            actWearLookSlot();
             return;
         }
         if (adjust == 0 && it.choice == &g_clothIndex) {
@@ -6862,7 +7099,7 @@ void tickApply() {
         if (w == 0 || w == 1) {
             g_bodyWho = w;
             for (int i = 0; i < kBodySliderCount; ++i)
-                if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
+                if (g_bodySet[w][i]) bodyApplySlider(ped, i, g_bodyVal[w][i]);
         }
     }
     if (g_sirenTraffic) {
@@ -7019,6 +7256,7 @@ void initOnce() {
                              : "real_car_logos: not found; vehicle spawner uses normal names");
 
     loadSettings();
+    loadLooks();
     buildMenu();
     ui::init(g_module);
     inblock::init();
