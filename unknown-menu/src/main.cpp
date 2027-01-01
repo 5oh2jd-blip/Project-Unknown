@@ -569,18 +569,6 @@ const char* const kSteerNames[] = {"Stock", "0.7x", "0.85x", "1.15x", "1.3x"};
 const float kSteerVals[] = {1.0f, 0.7f, 0.85f, 1.15f, 1.3f};
 constexpr int kSteerCount = 5;
 
-const char* const kPaintNames[] = {"Stock", "Red", "Blue", "Green", "Yellow", "White",
-                                   "Black", "Orange", "Purple", "Pink", "Cyan", "Gold",
-                                   "Silver", "Grey", "Brown", "Maroon", "Lime", "Teal",
-                                   "Indigo", "Beige", "Coral", "Turquoise", "Champagne", "Bronze",
-                                   "Navy", "Sky Blue", "Mint", "Peach", "Lavender", "Crimson",
-                                   "Olive", "Charcoal"};
-const uint32_t kPaintRgb[] = {0, 0xFF2020, 0x2050FF, 0x20C040, 0xFFD020, 0xF2F2F2,
-                              0x101010, 0xFF8000, 0x9020D0, 0xFF50A0, 0x20D0D0, 0xE0B030,
-                              0xC0C0C8, 0x606068, 0x6B3E26, 0x7A1020, 0xA0F020, 0x008080,
-                              0x3A1A9A, 0xD8C8A8, 0xFF7060, 0x40E0D0, 0xF0E0B0, 0xCD7F32,
-                              0x101C50, 0x70B8FF, 0x90F0C0, 0xFFB080, 0xB090E0, 0xA01030,
-                              0x607020, 0x28282E};
 constexpr int kPaintCount = 32;
 #include "rainbow_data.inc"
 
@@ -1248,10 +1236,6 @@ constexpr uint64_t NC_GET_CLOSEST_PED = 0x58807E9B3CC54789ULL;
 constexpr uint64_t NC_GET_PLAYER_AIM_PED = 0xF47CF152597E83EEULL;
 constexpr uint64_t NC_KNOCK_OFF_PED_PROP = 0xC99EA0B790287E95ULL;
 constexpr uint64_t NC_GET_STATUS_OF_SAVEGAME_OPERATION = 0x086AC7EAE4F9A5D4ULL;
-constexpr uint64_t NC_REQUEST_OUTFIT_COLLECTION = 0xF3C87E2F9F2FF6B1ULL;
-constexpr uint64_t NC_COPY_PED_OUTFIT_TO_COLLECTION = 0xB50C7619AE6B8700ULL;
-constexpr uint64_t NC_INSERT_OUTFIT_COLLECTION_ITEM = 0x702229C7017811F7ULL;
-constexpr uint64_t NC_RELEASE_OUTFIT_COLLECTION = 0x8D7FC24751107432ULL;
 constexpr uint64_t NC_DELETE_ENTITY = 0x42E65B68B32C7387ULL;
 constexpr uint64_t NC_SET_ENTITY_AS_MISSION = 0xF7D1A79123E63D77ULL;
 constexpr uint64_t NC_SET_VISIBLE = 0x37B27ED0E86B4B03ULL;
@@ -1703,7 +1687,12 @@ const char* const* wornOptions(int* count) {
     return g_wornPtrs.data();
 }
 const char* const* bodyOptions(int* count) {
-    updateBodyLabels();
+    static int cachedWho = -1;
+    const int w = bodyWho();
+    if (g_bodyLabels.empty() || cachedWho != w) {
+        updateBodyLabels();
+        cachedWho = w;
+    }
     if (count) *count = static_cast<int>(g_bodyPtrs.size());
     return g_bodyPtrs.data();
 }
@@ -6566,7 +6555,7 @@ void tickApply() {
         game::gravityWellTick(dt);
     }
     Entity tuneVeh = game::playerVehicle();
-    g_speedMps = game::vehicleSpeed(tuneVeh);
+    g_speedMps = g_showSpeedo ? game::vehicleSpeed(tuneVeh) : 0.0f;
     if (g_sprintIndoors || g_sprintCapHeld) {
         const bool walking = !game::exists(tuneVeh) && !g_noclip;
         if (g_sprintIndoors && walking && game::inInterior(ped)) {
@@ -6605,9 +6594,14 @@ void tickApply() {
             s_lockVeh = {};
         }
     }
-    if (g_trafficIndex != 4 || g_pedsIndex != 4) {
-        game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
-                           g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
+    {
+        static ULONGLONG s_nextDensity = 0;
+        const ULONGLONG dNow = GetTickCount64();
+        if ((g_trafficIndex != 4 || g_pedsIndex != 4) && dNow >= s_nextDensity) {
+            s_nextDensity = dNow + 750;
+            game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
+                               g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
+        }
     }
     {
         static ULONGLONG s_nextKeepClear = 0;
@@ -6636,12 +6630,18 @@ void tickApply() {
     }
     static ULONGLONG nextSlowTick = 0;
     const ULONGLONG now = GetTickCount64();
-    {  // body sliders held every frame for the story character played: the game puts its own body values back
-        const int w = game::exists(ped) ? game::storyCharacter(ped) : -1;
-        if (w == 0 || w == 1) {
-            g_bodyWho = w;
-            for (int i = 0; i < kBodySliderCount; ++i)
-                if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
+    {  // body sliders held for the story character played: the game puts its own body values back
+        static ULONGLONG s_nextBody = 0;
+        static Entity s_bodyPed{};
+        if (now >= s_nextBody || ped != s_bodyPed) {
+            s_nextBody = now + 250;
+            s_bodyPed = ped;
+            const int w = game::storyCharacter(ped);
+            if (w == 0 || w == 1) {
+                g_bodyWho = w;
+                for (int i = 0; i < kBodySliderCount; ++i)
+                    if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
+            }
         }
     }
     if (g_sirenTraffic) {

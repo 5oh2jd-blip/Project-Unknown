@@ -92,7 +92,6 @@ void clearPedMaxMoveBlendRatio(Entity ped);
 void nitrousTick(Entity veh, bool on);
 bool removeTracker();
 bool addMoney(int64_t amount);
-bool addMoneyTo(int which, int64_t amount);
 float vehicleSpeed(Entity veh);
 bool refuelVehicle();
 bool setFuelMinimum(Entity veh, float fraction);

@@ -504,3 +504,7 @@ helper scripts for this game build.
 - BODY has a Jiggle Physics toggle, Jiggle Area (Breasts & Butt, Breasts Only, Butt Only) & Jiggle Strength (Light, Normal, Strong).
 - While Jiggle Physics is on, the left & right breast bones and butt bones move on damped springs as you run, stop, turn or land. They move up to 4.5 cm through ViceHook bone transforms.
 - Settings are kept in settings.ini as jiggle, jiggle_area & jiggle_strength. menu.log gets jiggle: on / jiggle: off, and a warning if the bone pose hook is not available.
+## Version 0.9.71 (Cleanup & speed)
+- Removed unused code: old paint name & colour tables, unused outfit-collection native ids, unused VISE timecycle wrappers & types, unused game native ids, old money helper, unused UI constant & rounded-rectangle drawing helper.
+- Speed: body sliders are re-applied every 250 ms instead of every frame, traffic & ped density every 750 ms, body labels rebuild only when the character changes, the story character lookup is cached by model, speedometer speed is read only when the speedometer is shown, and Zero Gravity stops at once when it is off.
+- No menu option changed.

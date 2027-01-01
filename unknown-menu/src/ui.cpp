@@ -40,7 +40,6 @@ ULONGLONG g_noticeUntil = 0;  // tick count when g_notice fades out
 
 // Dark grey background with an accent theme color.
 constexpr uint32_t C_PANEL = 0x121212D8;
-constexpr uint32_t C_HEADER = 0x171717FA;
 constexpr uint32_t C_ROW_SEL = 0x2A2A2AD0;
 constexpr uint32_t C_TEXT = 0xF2F2F2FF;
 constexpr uint32_t C_ITEM = 0xD2D2D2FF;
@@ -204,40 +203,6 @@ void drawRing(float cx, float cy, float rx, float ry, float width, uint32_t colo
         drawLine(cx + std::cos(a0) * rx, cy + std::sin(a0) * ry, cx + std::cos(a1) * rx, cy + std::sin(a1) * ry,
                  width, color);
     }
-}
-
-// Filled rounded rectangle. x, y, w, h are window fractions; r is a height fraction.
-void drawRoundRect(float x, float y, float w, float h, float r, uint32_t color) {
-    if (w <= 0.0f || h <= 0.0f) return;
-    if (r <= 0.0f) {
-        drawRect(x, y, w, h, color);
-        return;
-    }
-    float rx = r / g_aspect;
-    float ry = r;
-    if (rx > w * 0.5f) {
-        rx = w * 0.5f;
-        ry = rx * g_aspect;
-    }
-    if (ry > h * 0.5f) {
-        ry = h * 0.5f;
-        rx = ry / g_aspect;
-    }
-    float pts[64];
-    int n = 0;
-    const int seg = 6;
-    const float cx[4] = {x + rx, x + w - rx, x + w - rx, x + rx};
-    const float cy[4] = {y + ry, y + ry, y + h - ry, y + h - ry};
-    const float a0[4] = {3.14159265f, 4.71238898f, 0.0f, 1.57079633f};
-    for (int c = 0; c < 4; ++c) {
-        for (int i = 0; i <= seg; ++i) {
-            const float a = a0[c] + 1.57079633f * static_cast<float>(i) / static_cast<float>(seg);
-            pts[n * 2] = cx[c] + std::cos(a) * rx;
-            pts[n * 2 + 1] = cy[c] + std::sin(a) * ry;
-            ++n;
-        }
-    }
-    drawPoly(pts, n, color);
 }
 
 float iconWidth(const IconSpec& ic, float S, float h, float ts) {

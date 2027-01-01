@@ -108,8 +108,6 @@ constexpr uint64_t N_TOP_SPEED = 0x8B353295CA526C73ULL;
 constexpr uint64_t N_EVERYONE_IGNORE = 0x76DA47ADCB9CF589ULL;
 constexpr uint64_t N_BLOCK_AMBIENT = 0xBB7A09AC66EE0B5DULL;
 constexpr uint64_t N_NO_SHOCKING = 0xB1B1B1967B66B052ULL;
-constexpr uint64_t N_GET_ENTITY_UPRIGHT_VALUE = 0xAE9F3C41A9C67419ULL;
-constexpr uint64_t N_IS_ENTITY_IN_WATER = 0x53BB98DC221A3EDAULL;
 constexpr uint64_t N_SET_VEHICLE_SIREN = 0xBF8DB1700AE93DC1ULL;
 constexpr uint64_t N_SET_PED_CONFIG_FLAG = 0x40BE3B9CE6EC01B3ULL;
 constexpr uint64_t N_REMOVE_ALL_AMBIENT_BLOCKING_SPHERES = 0xC450180DA3DD9F1FULL;
@@ -1180,8 +1178,6 @@ bool removePartFromVehicle(Entity veh, uint32_t part) {
 
 bool addMoney(int64_t amount) { return moneyAdd(VH_MONEY_WALLET, amount) != 0; }
 
-bool addMoneyTo(int which, int64_t amount) { return moneyAdd(which, amount) != 0; }
-
 void setSiren(Entity veh, bool on) {
     if (!exists(veh)) return;
     callNative<void>(N_SET_VEHICLE_SIREN, veh, on);
@@ -1541,7 +1537,6 @@ bool clearPedsNearPlayer(float radius) {
 }
 
 // ---- Powers, teleport and vehicle extras (hashes from profiles/natives.1.0.2.1.json) ----
-constexpr uint64_t N_IS_PED_PERFORMING_MELEE = 0x0667F0282335E6E2ULL;
 constexpr uint64_t N_IS_PED_FALLING = 0x0E3B205C046D5EFDULL;
 constexpr uint64_t N_ADD_EXPLOSION = 0x6256DACF8290A709ULL;
 constexpr uint64_t N_GET_PLAYERS_LAST_VEHICLE = 0xF4F4E615D069188DULL;
@@ -1917,20 +1912,18 @@ bool smashVehicleWindows() {
 // ---- Gravity, weather and traffic extras (hashes from profiles/natives.1.0.2.1.json) ----
 constexpr uint64_t N_SET_ENTITY_HAS_GRAVITY = 0x5EF7C058F31248D7ULL;
 constexpr uint64_t N_SET_VEHICLE_GRAVITY = 0x588ADBCC60B33179ULL;
-constexpr uint64_t N_CREATE_GRAVITY_WELL = 0xCF8DF71A16CBEA4CULL;
-constexpr uint64_t N_DELETE_GRAVITY_WELL = 0xB43F5E0F3C2A7E5CULL;
 constexpr uint64_t N_SET_WEATHER_FROZEN = 0x247EEB5028B53208ULL;
 constexpr uint64_t N_INSTANTLY_FILL_PED_POP = 0xF06B837EB8A6338CULL;
 constexpr uint64_t N_INSTANTLY_FILL_VEH_POP = 0xCFD94ED0E00FF24BULL;
-constexpr uint64_t N_SET_PED_GRAVITY = 0x495269F5600BB849ULL;
 
 void zeroGravityTick(Entity ped, bool on, float dt) {
     if (!exists(ped)) return;
-    Entity veh = playerVehicle();
     static Entity s_ped{}, s_veh{};
     static bool s_active = false;
     static bool s_thrustLogged = false;
     static float iz = 0.0f;
+    if (!on && !s_active) return;
+    Entity veh = playerVehicle();
     auto pedGravity = [](Entity p, bool has) {
         if (!exists(p)) return;
         if (nativeExists(N_SET_ENTITY_HAS_GRAVITY)) callNative<void>(N_SET_ENTITY_HAS_GRAVITY, p, has);
@@ -2381,19 +2374,35 @@ int storyCharacter(Entity ped) {
     if (!exists(ped)) return -1;
     // The story characters' own models: player_story000_01 is Jason, player_story000_00 is Lucia.
     const uint64_t model = callNative<uint64_t>(0x6DEF2C9A2589560CULL, ped);  // GET_ENTITY_MODEL
-    if (model == 0x6B13B6B43F959856ULL) return 1;                           // Lucia
-    if (model == 0xFBF1DAE41545B75DULL) return 0;                           // Jason
-    constexpr uint32_t kJasonHash = 0x072B3FF4u, kLuciaHash = 0xD058819Fu;
-    const int ch = callNative<int32_t>(0xE14D40F7F7B2B95DULL, ped);  // PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH
-    if (ch == static_cast<int>(kJasonHash)) return 0;
-    if (ch == static_cast<int>(kLuciaHash)) return 1;
-    for (int w = 0; w < 2; ++w) {
-        const Entity pc = callNative<Entity>(0x9A7C26AEB0891C98ULL, w ? kLuciaHash : kJasonHash);  // _CREATE_PERSISTENT_CHARACTER
-        if (!exists(pc)) continue;
-        const Entity idx = callNative<Entity>(0x9351E011CE38F58EULL, pc);  // _GET_PERSCHAR_PED_INDEX
-        if (idx == ped) return w;
+    // The lookup below is not cheap; the model decides the character, so keep its last answer.
+    static uint64_t s_model = 0;
+    static int s_who = -1;
+    if (model == s_model) return s_who;
+    int who = -1;
+    if (model == 0x6B13B6B43F959856ULL) {
+        who = 1;  // Lucia
+    } else if (model == 0xFBF1DAE41545B75DULL) {
+        who = 0;  // Jason
+    } else {
+        constexpr uint32_t kJasonHash = 0x072B3FF4u, kLuciaHash = 0xD058819Fu;
+        const int ch = callNative<int32_t>(0xE14D40F7F7B2B95DULL, ped);  // PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH
+        if (ch == static_cast<int>(kJasonHash)) who = 0;
+        else if (ch == static_cast<int>(kLuciaHash)) who = 1;
+        else {
+            for (int w = 0; w < 2; ++w) {
+                const Entity pc = callNative<Entity>(0x9A7C26AEB0891C98ULL, w ? kLuciaHash : kJasonHash);  // _CREATE_PERSISTENT_CHARACTER
+                if (!exists(pc)) continue;
+                const Entity idx = callNative<Entity>(0x9351E011CE38F58EULL, pc);  // _GET_PERSCHAR_PED_INDEX
+                if (idx == ped) {
+                    who = w;
+                    break;
+                }
+            }
+        }
     }
-    return -1;
+    s_model = model;
+    s_who = who;
+    return who;
 }
 
 }  // namespace game
