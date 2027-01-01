@@ -1876,6 +1876,7 @@ void actRepairLook() {
     // Write the repaired look as the outfits the game keeps for this character, so the next
     // save holds it & the game does not dress them from the broken one again.
     const int w = game::storyCharacter(ped);
+    appendLog(w == 0 ? "look: repair on Jason" : w == 1 ? "look: repair on Lucia" : "look: repair on another model (not Jason or Lucia)");
     bool kept = false;
     if (w == 0 || w == 1) {
         WAIT(300);

@@ -572,16 +572,16 @@ bool keepLookInSave(Entity ped, uint32_t characterHash, std::string* why) {
         step = 1;
         look1 = callNative<int32_t>(0xF3C87E2F9F2FF6B1ull);
         step = 2;
-        fill1 = callNative<bool>(0xC4A66B60B1AB2291ull, ped, look1) ? 1 : 0;
+        fill1 = callNative<int32_t>(0xC4A66B60B1AB2291ull, ped, look1) != 0 ? 1 : 0;
         step = 3;
-        if (fill1) keep1 = callNative<bool>(0xFE3B247C095DE5E5ull, characterHash, look1, 0x3DB5F65Au) ? 1 : 0;
+        if (fill1) keep1 = callNative<int32_t>(0xFE3B247C095DE5E5ull, characterHash, look1, 0x3DB5F65Au) != 0 ? 1 : 0;
         callNative<void>(0x8D7FC24751107432ull, look1);
         step = 5;
         look2 = callNative<int32_t>(0xF3C87E2F9F2FF6B1ull);
         step = 6;
-        fill2 = callNative<bool>(0x01905CE10F8F2159ull, ped, look2) ? 1 : 0;
+        fill2 = callNative<int32_t>(0x01905CE10F8F2159ull, ped, look2) != 0 ? 1 : 0;
         step = 7;
-        if (fill2 && name) keep2 = callNative<bool>(0xFE3B247C095DE5E5ull, characterHash, look2, name) ? 1 : 0;
+        if (fill2 && name) keep2 = callNative<int32_t>(0xFE3B247C095DE5E5ull, characterHash, look2, name) != 0 ? 1 : 0;
         callNative<void>(0x8D7FC24751107432ull, look2);
         step = 9;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

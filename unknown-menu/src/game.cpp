@@ -1841,6 +1841,10 @@ bool deleteAllTrains() {
 
 int storyCharacter(Entity ped) {
     if (!exists(ped)) return -1;
+    // The story characters' own models: player_story000_01 is Jason, player_story000_00 is Lucia.
+    const uint64_t model = callNative<uint64_t>(0x6DEF2C9A2589560CULL, ped);  // GET_ENTITY_MODEL
+    if (model == 0x6B13B6B43F959856ULL) return 1;                           // Lucia
+    if (model == 0xFBF1DAE41545B75DULL) return 0;                           // Jason
     constexpr uint32_t kJasonHash = 0x072B3FF4u, kLuciaHash = 0xD058819Fu;
     const int ch = callNative<int32_t>(0xE14D40F7F7B2B95DULL, ped);  // PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH
     if (ch == static_cast<int>(kJasonHash)) return 0;
