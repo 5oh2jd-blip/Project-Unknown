@@ -497,3 +497,6 @@ helper scripts for this game build.
 - Gravity Well fixed. The game create-well call failed every time, so the well now pulls nearby peds & vehicles toward the point 14 m ahead of the camera for 8 seconds.
 - WARDROBE outfits fixed. Outfit slots now save every worn piece with its item key and put the pieces back by key. Wear Outfit from Slot, Restore Original Outfit, Wear Nearest Person's Clothes & Full Look use the same way.
 - Outfit logs now read outfit: pieces N, removed N, put N, failed N. menu.log also has power: sky leap, dash: 26 m/s, gravity: well spawned, zerog: float up & glide: start.
+## Version 0.9.69 (Explosive Punch fix)
+- Explosive Punch fixed. The old check asked the game melee native with one argument, so it never fired. It now looks for a locked melee target and for a nearby person's health drop within 4 m of you.
+- A landing punch puts an explosion at the target, or 2.6 m ahead of the camera when there is no target (650 ms gap between blasts). menu.log gets punch: blast.

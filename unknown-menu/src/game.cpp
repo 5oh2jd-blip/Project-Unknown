@@ -1563,29 +1563,119 @@ Vector3 camForward() {
     return f;
 }
 
+namespace {
+constexpr uint64_t N_GET_PED_NEARBY_PEDS = 0x8173B594DC070A03ULL;
+constexpr uint64_t N_GET_PED_NEARBY_VEHICLES = 0x05DEF27D30079634ULL;
+constexpr uint64_t N_GET_MELEE_TARGET_FOR_PED = 0xED6802C6E75C1611ULL;
+
+bool readableMem(uint64_t p, size_t n) {
+    if (p < 0x10000 || p + n < p) return false;
+    MEMORY_BASIC_INFORMATION mi;
+    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
+        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
+            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
+            return false;
+    return true;
+}
+
+template <typename Fill, typename Accept>
+bool scanNearbyList(Fill fill, Accept accept) {
+    alignas(16) uint64_t buf[8] = {};
+    fill(reinterpret_cast<Any>(buf));
+    uint64_t arr = buf[0];
+    if (!readableMem(arr, 0x30)) return false;
+    const uint64_t* q = reinterpret_cast<const uint64_t*>(arr);
+    uint64_t count = q[2];
+    if (count > 512) return false;
+    if (count == 0) return true;
+    if (!readableMem(arr + 0x28, static_cast<size_t>(count) * 16)) return false;
+    for (uint64_t i = 0; i < count; ++i) {
+        Entity e{};
+        e.a = q[5 + i * 2];
+        e.b = q[6 + i * 2];
+        if (e.valid()) accept(e);
+    }
+    return true;
+}
+}  // namespace
+
+// Findings from the old working source: IS_PED_PERFORMING_MELEE_ACTION takes 3
+// arguments (a 1-argument call never fired). A punch is found by the melee
+// target and by a nearby person's health dropping while close to you.
 void explosivePunchTick(Entity ped, bool on, float dt) {
     (void)dt;
-    static bool s_wasMelee = false;
+    struct Seen {
+        Entity e{};
+        int hp = -1;
+    };
+    static Seen s_seen[16];
+    static int s_n = 0;
     static ULONGLONG s_next = 0;
     if (!on || !exists(ped) || !callNative<bool>(N_IS_PED_ON_FOOT, ped)) {
-        s_wasMelee = false;
+        s_n = 0;
         return;
     }
-    if (!nativeExists(N_IS_PED_PERFORMING_MELEE) || !nativeExists(N_ADD_EXPLOSION)) {
-        s_wasMelee = false;
+    if (!nativeExists(N_ADD_EXPLOSION)) {
+        s_n = 0;
         return;
     }
-    const bool melee = callNative<bool>(N_IS_PED_PERFORMING_MELEE, ped);
     const ULONGLONG now = GetTickCount64();
-    if (melee && !s_wasMelee && now >= s_next) {
-        const Vector3 p = coords(ped);
-        const Vector3 f = camForward();
-        const Vector3 at{p.x + f.x * 2.6f, p.y + f.y * 2.6f, p.z + 0.4f, 0.0f};
-        callNative<void>(N_ADD_EXPLOSION, at, 0, 0.85f, true, false, 0.25f);
-        s_next = now + 650;
-        logGame("punch: blast");
+    const Vector3 p = coords(ped);
+    bool struck = false;
+    Vector3 hitAt{};
+    bool haveHit = false;
+    // A locked melee target.
+    if (nativeExists(N_GET_MELEE_TARGET_FOR_PED)) {
+        const Entity t = callNative<Entity>(N_GET_MELEE_TARGET_FOR_PED, ped);
+        if (t.valid() && t != ped && exists(t)) {
+            const Vector3 tp = coords(t);
+            const float d = std::sqrt((tp.x - p.x) * (tp.x - p.x) + (tp.y - p.y) * (tp.y - p.y) + (tp.z - p.z) * (tp.z - p.z));
+            if (d < 5.0f) {
+                struck = true;
+                hitAt = tp;
+                haveHit = true;
+            }
+        }
     }
-    s_wasMelee = melee;
+    // Health drop of a person close to you: the punch landed.
+    Seen next[16];
+    int nn = 0;
+    if (nativeExists(N_GET_PED_NEARBY_PEDS)) {
+        scanNearbyList([&](Any buf) { callNative<void>(N_GET_PED_NEARBY_PEDS, ped, buf, -1); },
+                       [&](const Entity& e) {
+                           if (nn >= 16 || e == ped || !exists(e)) return;
+                           const Vector3 ep = coords(e);
+                           const float dx = ep.x - p.x, dy = ep.y - p.y, dz = ep.z - p.z;
+                           if (dx * dx + dy * dy + dz * dz > 16.0f) return;
+                           const int hp = callNative<int32_t>(N_GET_ENTITY_HEALTH, e);
+                           bool known = false;
+                           for (int i = 0; i < s_n; ++i) {
+                               if (s_seen[i].e != e) continue;
+                               known = true;
+                               if (s_seen[i].hp > 0 && hp < s_seen[i].hp) {
+                                   struck = true;
+                                   hitAt = ep;
+                                   haveHit = true;
+                               }
+                               break;
+                           }
+                           (void)known;
+                           next[nn].e = e;
+                           next[nn].hp = hp;
+                           ++nn;
+                       });
+    }
+    for (int i = 0; i < nn; ++i) s_seen[i] = next[i];
+    s_n = nn;
+    if (!struck || now < s_next) return;
+    if (!haveHit) {
+        const Vector3 f = camForward();
+        hitAt = Vector3{p.x + f.x * 2.6f, p.y + f.y * 2.6f, p.z + 0.4f, 0.0f};
+    }
+    hitAt.z += 0.4f;
+    callNative<void>(N_ADD_EXPLOSION, hitAt, 0, 0.85f, true, false, 0.25f);
+    s_next = now + 650;
+    logGame("punch: blast");
 }
 
 // The game ignores SET_ENTITY_VELOCITY on a ped a moment after it moves. A push
@@ -1903,39 +1993,6 @@ void zeroGravityTick(Entity ped, bool on, float dt) {
 // Gravity Well: the game has no working create-gravity-well call on this build
 // (it always failed), so the well pulls nearby peds & vehicles with pushes.
 namespace {
-constexpr uint64_t N_GET_PED_NEARBY_PEDS = 0x8173B594DC070A03ULL;
-constexpr uint64_t N_GET_PED_NEARBY_VEHICLES = 0x05DEF27D30079634ULL;
-
-bool readableMem(uint64_t p, size_t n) {
-    if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
-    return true;
-}
-
-template <typename Fill, typename Accept>
-bool scanNearbyList(Fill fill, Accept accept) {
-    alignas(16) uint64_t buf[8] = {};
-    fill(reinterpret_cast<Any>(buf));
-    uint64_t arr = buf[0];
-    if (!readableMem(arr, 0x30)) return false;
-    const uint64_t* q = reinterpret_cast<const uint64_t*>(arr);
-    uint64_t count = q[2];
-    if (count > 512) return false;
-    if (count == 0) return true;
-    if (!readableMem(arr + 0x28, static_cast<size_t>(count) * 16)) return false;
-    for (uint64_t i = 0; i < count; ++i) {
-        Entity e{};
-        e.a = q[5 + i * 2];
-        e.b = q[6 + i * 2];
-        if (e.valid()) accept(e);
-    }
-    return true;
-}
-
 struct WellState {
     bool active = false;
     Vector3 center{};
