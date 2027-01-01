@@ -271,6 +271,21 @@ const char* const kPresetSlotNames[] = {"Preset 1", "Preset 2", "Preset 3"};
 std::vector<CarRef> g_history;
 std::vector<CarRef> g_favorites;
 std::vector<CarRef> g_searchResults;
+
+// Recently worn clothes (CLOTHING / WARDROBE pages), newest first. Kept in settings.ini.
+struct RecentCloth {
+    uint32_t key = 0;
+    uint32_t state = 0;
+    uint16_t category = 1;
+    uint8_t gender = 0;
+    uint8_t source = 0;
+    std::string name;
+};
+constexpr int kClothRecentMax = 12;
+std::vector<RecentCloth> g_clothRecent;
+int g_clothRecentIndex = 0;
+std::vector<std::string> g_clothRecentLabels;
+std::vector<const char*> g_clothRecentPtrs;
 int g_historyIndex = 0;
 int g_favoriteIndex = 0;
 int g_searchIndex = 0;
@@ -295,6 +310,8 @@ void saveSettings();
 void setStatus(const char* text);
 void noclipStart();
 void noclipStop();
+void rebuildClothRecent();
+void parseRecentClothLine(const char* v, int idx);
 
 int findCarIndex(int cls, const char* model) {
     if (!model || cls < 0 || cls >= kVehicleClassCount) return -1;
@@ -884,6 +901,11 @@ void saveSettings() {
         std::fprintf(f, "history_%d=%d|%s\n", static_cast<int>(i), g_history[i].cls, g_history[i].model.c_str());
     for (size_t i = 0; i < g_favorites.size(); ++i)
         std::fprintf(f, "favorite_%d=%d|%s\n", static_cast<int>(i), g_favorites[i].cls, g_favorites[i].model.c_str());
+    for (size_t i = 0; i < g_clothRecent.size(); ++i) {
+        const RecentCloth& r = g_clothRecent[i];
+        std::fprintf(f, "recent_cloth_%d=%08X|%08X|%d|%d|%d|%s\n", static_cast<int>(i), r.key, r.state, r.category,
+                     r.gender, r.source, r.name.c_str());
+    }
     for (int i = 0; i < kPresetCount; ++i) {
         const SpawnPreset& p = g_presets[i];
         if (p.set)
@@ -902,6 +924,7 @@ void loadSettings() {
     g_history.clear();
     g_favorites.clear();
     g_searchResults.clear();
+    g_clothRecent.clear();
     for (int i = 0; i < kPresetCount; ++i) g_presets[i] = SpawnPreset{};
     for (int w = 0; w < kBodyChars; ++w) {
         for (int i = 0; i < kBodySliderCount; ++i) {
@@ -1089,6 +1112,7 @@ void loadSettings() {
         }
         if (std::strncmp(key, "history_", 8) == 0) parseCarLine(eq + 1, g_history, kHistoryMax);
         else if (std::strncmp(key, "favorite_", 9) == 0) parseCarLine(eq + 1, g_favorites, kFavoriteMax);
+        if (std::strncmp(key, "recent_cloth_", 13) == 0) parseRecentClothLine(eq + 1, std::atoi(key + 13));
         else if (std::strncmp(key, "preset_", 7) == 0) parsePresetLine(key + 7, eq + 1);
     }
     std::fclose(f);
@@ -1157,6 +1181,7 @@ void loadSettings() {
     g_favoriteIndex = 0;
     g_searchIndex = 0;
     syncMenuKeyLabel();
+    rebuildClothRecent();
     rebuildSpawnLists();
     syncCurrentFavorite();
 }
@@ -1510,6 +1535,69 @@ std::string foldText(const std::string& s) {
 std::string shortLabel(const std::string& s, size_t maxLen = 40) {
     if (s.size() <= maxLen) return s;
     return s.substr(0, maxLen > 3 ? maxLen - 3 : 0) + "...";
+}
+
+void parseRecentClothLine(const char* v, int idx) {
+    if (!v || idx < 0 || idx >= kClothRecentMax) return;
+    unsigned int key = 0, state = 0;
+    int cat = 0, gender = 0, source = 0;
+    if (std::sscanf(v, "%8x|%8x|%d|%d|%d", &key, &state, &cat, &gender, &source) < 5 || !key) return;
+    const char* p = v;
+    int bars = 0;
+    while (*p && bars < 5) {
+        if (*p == '|') ++bars;
+        ++p;
+    }
+    std::string nm = bars == 5 ? std::string(p) : std::string();
+    while (!nm.empty() && (nm.back() == '\r' || nm.back() == '\n' || nm.back() == ' ')) nm.pop_back();
+    if (nm.empty()) {
+        char b[16];
+        std::snprintf(b, sizeof(b), "%.8X", key);
+        nm = b;
+    }
+    RecentCloth r;
+    r.key = key;
+    r.state = state;
+    r.category = static_cast<uint16_t>(cat >= 0 && cat < 65536 ? cat : 1);
+    r.gender = static_cast<uint8_t>(gender);
+    r.source = static_cast<uint8_t>(source);
+    r.name = nm;
+    if (static_cast<size_t>(idx) < g_clothRecent.size()) return;  // keep the file order
+    g_clothRecent.push_back(std::move(r));
+}
+
+void rebuildClothRecent() {
+    g_clothRecentLabels.clear();
+    g_clothRecentPtrs.clear();
+    for (const RecentCloth& r : g_clothRecent) {
+        std::string label = shortLabel(r.name, 34);
+        if (r.gender == 1) label += " [M]";
+        else if (r.gender == 2) label += " [W]";
+        g_clothRecentLabels.push_back(label);
+    }
+    for (const std::string& s : g_clothRecentLabels) g_clothRecentPtrs.push_back(s.c_str());
+    if (g_clothRecentIndex < 0 || g_clothRecentIndex >= static_cast<int>(g_clothRecent.size())) g_clothRecentIndex = 0;
+}
+
+void rememberRecentCloth(const CatItem& ci) {
+    if (!ci.key) return;
+    for (size_t i = 0; i < g_clothRecent.size(); ++i) {
+        if (g_clothRecent[i].key == ci.key) {
+            g_clothRecent.erase(g_clothRecent.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    RecentCloth r;
+    r.key = ci.key;
+    r.state = ci.state;
+    r.category = ci.category;
+    r.gender = ci.gender;
+    r.source = ci.source;
+    r.name = ci.name;
+    g_clothRecent.insert(g_clothRecent.begin(), std::move(r));
+    if (g_clothRecent.size() > static_cast<size_t>(kClothRecentMax)) g_clothRecent.resize(kClothRecentMax);
+    rebuildClothRecent();
+    saveSettings();
 }
 
 std::string modelDisplayName(uint64_t key) {
@@ -1948,6 +2036,15 @@ const char* const* clothOptions(int* count) {
     if (count) *count = static_cast<int>(g_clothPtrs.size());
     return g_clothPtrs.data();
 }
+const char* const* clothRecentOptions(int* count) {
+    if (g_clothRecentPtrs.empty()) {
+        static const char* const kEmpty[] = {"(no recent clothes yet)"};
+        if (count) *count = 1;
+        return kEmpty;
+    }
+    if (count) *count = static_cast<int>(g_clothRecentPtrs.size());
+    return g_clothRecentPtrs.data();
+}
 const char* const* hairOptions(int* count) {
     if (!g_hairListed) buildHairList("");
     if (count) *count = static_cast<int>(g_hairPtrs.size());
@@ -2169,6 +2266,7 @@ void wearCatalogItem(const CatItem& ci, const char* what) {
                   ci.key, key[8], key[9], key[10], key[11], usedG, usedPack, removed, ok ? 1 : 0, sameCatRemoved);
     appendLog(dbg);
     if (ok) {
+        if (std::strcmp(what, "clothing") == 0) rememberRecentCloth(ci);
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Put on: %s.", shortLabel(ci.name, 60).c_str());
         setStatus(buf);
@@ -2684,6 +2782,23 @@ void actWearClothResult() {
         return;
     }
     wearCatalogItem(g_clothResults[g_clothIndex], "clothing");
+}
+
+void actWearClothRecent() {
+    if (g_clothRecentIndex < 0 || g_clothRecentIndex >= static_cast<int>(g_clothRecent.size())) {
+        setStatus("No recent clothes yet. Put on some clothes first.");
+        return;
+    }
+    const RecentCloth& r = g_clothRecent[g_clothRecentIndex];
+    CatItem ci;
+    ci.key = r.key;
+    ci.state = r.state;
+    ci.name = r.name;
+    ci.category = r.category;
+    ci.gender = r.gender;
+    ci.source = r.source;
+    ci.id = (r.source == 0 && r.category > 0 && r.category < kWardrobeCatCount) ? kWardrobeCats[r.category] : "Save Garage";
+    wearCatalogItem(ci, "clothing");
 }
 
 int sgCatFilter(int idx) {
@@ -5341,6 +5456,8 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Save Nearest Clothes to Slot", actSaveNearestOutfitToSlot));
         page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Clothes", actWearNearestClothes));
         page.items.push_back(MenuItem::makeAction("Restore Original Outfit", actRestoreOriginalOutfit));
+        page.items.push_back(MenuItem::makeDynamicChoice("Recent Clothing", &g_clothRecentIndex, clothRecentOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected Recent Clothing", actWearClothRecent));
         custom.pages.push_back(page);
     }
     {
@@ -5378,6 +5495,8 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Search Clothing by Name...", actSearchClothing));
         page.items.push_back(MenuItem::makeDynamicChoice("Clothing Match", &g_clothIndex, clothOptions));
         page.items.push_back(MenuItem::makeAction("Wear Selected Clothing", actWearClothResult));
+        page.items.push_back(MenuItem::makeDynamicChoice("Recent Clothing", &g_clothRecentIndex, clothRecentOptions));
+        page.items.push_back(MenuItem::makeAction("Wear Selected Recent Clothing", actWearClothRecent));
         page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Clothes", actWearNearestClothes));
         page.items.push_back(MenuItem::makeAction("Wear Nearest Person's Full Look", actWearNearestLook));
         custom.pages.push_back(page);
@@ -6337,24 +6456,23 @@ void onChoiceChanged(const MenuItem& it) {
     }
     if (it.choice == &g_clothCatIndex) {
         if (g_clothCatIndex < 0 || g_clothCatIndex >= kWardrobeCatCount) g_clothCatIndex = 0;
-        if (!g_clothQuery.empty() || !g_clothResults.empty()) {
-            if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
-        } else {
-            char buf[96];
-            std::snprintf(buf, sizeof(buf), "Clothing category: %s.", kWardrobeCats[g_clothCatIndex]);
-            setStatus(buf);
-        }
+        if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
         return;
     }
     if (it.choice == &g_clothGenderIndex) {
         if (g_clothGenderIndex < 0 || g_clothGenderIndex >= kGenderCount) g_clothGenderIndex = 0;
-        if (!g_clothQuery.empty() || !g_clothResults.empty()) {
-            if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
-        } else {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "Clothing gender: %s.", kGenderNames[g_clothGenderIndex]);
-            setStatus(buf);
-        }
+        if (ensureClothingCatalog()) applyClothingSearch(g_clothQuery.c_str());
+        return;
+    }
+    if (it.choice == &g_clothRecentIndex) {
+        if (g_clothRecentIndex < 0 || g_clothRecentIndex >= static_cast<int>(g_clothRecent.size())) g_clothRecentIndex = 0;
+        char buf[96];
+        if (g_clothRecent.empty())
+            std::snprintf(buf, sizeof(buf), "No recent clothes yet.");
+        else
+            std::snprintf(buf, sizeof(buf), "Recent clothing %d of %d.", g_clothRecentIndex + 1,
+                          static_cast<int>(g_clothRecent.size()));
+        setStatus(buf);
         return;
     }
     if (it.choice == &g_hairGenderIndex) {
@@ -6674,6 +6792,10 @@ void useItem(MenuItem& it, int adjust) {
         }
         if (adjust == 0 && it.choice == &g_clothIndex) {
             actWearClothResult();
+            return;
+        }
+        if (adjust == 0 && it.choice == &g_clothRecentIndex) {
+            actWearClothRecent();
             return;
         }
         if (adjust == 0 && it.choice == &g_hairIndex) {

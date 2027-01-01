@@ -525,3 +525,7 @@ helper scripts for this game build.
 - One slot keeps the whole look: worn clothes & hair pieces, the 36 body slider values, & the jiggle toggle with its area & strength. Wearing a look puts the clothes & hair back, sets every body slider (parts not in the look go back to 0) & uses the saved jiggle settings.
 - Looks are kept in `Project Unknown/looks.ini` and stay after a restart.
 - Body sliders now also hold reset (0) values for the character each frame.
+## Version 0.9.76 (Clothing search & recent clothes)
+- CLOTHING has a new Recent Clothing choice & Wear Selected Recent Clothing action. It keeps the last 12 clothes you put on for quick wear. WARDROBE has the same two items.
+- Changing Clothing Category or Clothing Gender now rebuilds the clothing list at once, so the category & sex filters always show the matching items.
+- Recent clothes are kept in settings.ini as recent_cloth_ lines, so they stay after a restart.
