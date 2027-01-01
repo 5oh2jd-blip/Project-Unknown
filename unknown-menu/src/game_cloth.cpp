@@ -556,6 +556,47 @@ bool wearOwnLook0(Entity ped, std::string* why) {
     return taken;
 }
 
+// Writes the ped's look as the outfits the game keeps for the story character (the safe-house
+// mirror's script natives; the old menu's keepInSave, pull request #159): after a save & reload,
+// and after a start without this menu, the game dresses the lead from these.
+bool keepLookInSave(Entity ped, uint32_t characterHash, std::string* why) {
+    if (!exists(ped) || !characterHash) {
+        if (why) *why = "no ped or character";
+        return false;
+    }
+    uint32_t name = 0;
+    int look1 = 0, look2 = 0, fill1 = 0, fill2 = 0, keep1 = 0, keep2 = 0, step = 0;
+    bool fault = false;
+    __try {
+        name = static_cast<uint32_t>(callNative<int32_t>(0x191BF9A5317725A0ull, characterHash, false));
+        step = 1;
+        look1 = callNative<int32_t>(0xF3C87E2F9F2FF6B1ull);
+        step = 2;
+        fill1 = callNative<bool>(0xC4A66B60B1AB2291ull, ped, look1) ? 1 : 0;
+        step = 3;
+        if (fill1) keep1 = callNative<bool>(0xFE3B247C095DE5E5ull, characterHash, look1, 0x3DB5F65Au) ? 1 : 0;
+        callNative<void>(0x8D7FC24751107432ull, look1);
+        step = 5;
+        look2 = callNative<int32_t>(0xF3C87E2F9F2FF6B1ull);
+        step = 6;
+        fill2 = callNative<bool>(0x01905CE10F8F2159ull, ped, look2) ? 1 : 0;
+        step = 7;
+        if (fill2 && name) keep2 = callNative<bool>(0xFE3B247C095DE5E5ull, characterHash, look2, name) ? 1 : 0;
+        callNative<void>(0x8D7FC24751107432ull, look2);
+        step = 9;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = true;
+    }
+    const bool ok = !fault && keep1 == 1 && keep2 == 1;
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "look: kept in save (%s): name %08X, filled %d/%d, kept %d/%d, step %d%s",
+                  characterHash == 0x072B3FF4u ? "Jason" : "Lucia", name, fill1, fill2, keep1, keep2, step,
+                  fault ? ", FAULT" : ok ? "" : ", NOT kept");
+    logGame(buf);
+    if (!ok && why) *why = fault ? "the outfit calls faulted" : "the game did not take it";
+    return ok;
+}
+
 // ---- Weapons ----
 
 bool pedHasWeapon(Entity ped, uint32_t hash) {

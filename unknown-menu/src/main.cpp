@@ -1869,7 +1869,21 @@ void actRepairLook() {
     std::string why;
     const bool ok = game::wearOwnLook0(ped, &why);
     appendLog(ok ? "look: own look 0 on" : ("look: own look 0 failed (" + why + ")").c_str());
-    setStatus(ok ? "Own look 0 is on. Save the game to keep it." : "The game did not take the look. See menu.log.");
+    if (!ok) {
+        setStatus("The game did not take the look. See menu.log.");
+        return;
+    }
+    // Write the repaired look as the outfits the game keeps for this character, so the next
+    // save holds it & the game does not dress them from the broken one again.
+    const int w = game::storyCharacter(ped);
+    bool kept = false;
+    if (w == 0 || w == 1) {
+        WAIT(300);
+        kept = game::keepLookInSave(ped, w == 0 ? 0x072B3FF4u : 0xD058819Fu, &why);
+    }
+    appendLog(kept ? "look: repair kept in save" : "look: repair not kept in save");
+    setStatus(kept ? "Look 0 is on & kept in the save. Save the game now."
+                   : "Look 0 is on, but not kept in the save. See menu.log.");
 }
 
 void actRandomModel() {
