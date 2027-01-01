@@ -1788,6 +1788,58 @@ void setWeatherFrozen(bool on) {
     if (nativeExists(N_SET_WEATHER_FROZEN)) callNative<void>(N_SET_WEATHER_FROZEN, on);
 }
 
+constexpr uint64_t N_CLEAR_WEATHER_PERSIST = 0xECE1B51627A201A3ULL;
+constexpr uint64_t N_FLEE_PEDS = 0xD0E214F52A3E6759ULL;
+constexpr uint64_t N_FOW_REVEAL = 0xA99134918CCB7BFDULL;
+constexpr uint64_t N_FOW_UPDATE = 0x0815AC2C9CD55EF4ULL;
+constexpr uint32_t kFogMap = 0x36548962u;
+constexpr float kFowX0 = -10500.0f, kFowX1 = 3800.0f, kFowY0 = -8700.0f, kFowY1 = 9600.0f, kFowStep = 25.0f;
+int g_fowIx = 0, g_fowIy = 0;
+bool g_fowOn = false;
+
+void clearWeatherOverride() {
+    if (nativeExists(N_CLEAR_WEATHER_PERSIST)) callNative<void>(N_CLEAR_WEATHER_PERSIST);
+    setWeatherFrozen(false);
+}
+
+void setAllRandomPedsFlee(Entity ped) {
+    if (exists(ped) && nativeExists(N_FLEE_PEDS)) callNative<void>(N_FLEE_PEDS, ped);
+}
+
+bool revealMapStart() {
+    if (!nativeExists(N_FOW_REVEAL) || !nativeExists(N_FOW_UPDATE)) return false;
+    g_fowIx = 0;
+    g_fowIy = 0;
+    g_fowOn = true;
+    return true;
+}
+
+void revealMapStop() { g_fowOn = false; }
+
+// Sends map fog reveal points for up to budgetMs milliseconds. True when the map is done.
+bool revealMapTick(int budgetMs) {
+    if (!g_fowOn) return true;
+    const int nx = static_cast<int>((kFowX1 - kFowX0) / kFowStep) + 1;
+    const int ny = static_cast<int>((kFowY1 - kFowY0) / kFowStep) + 1;
+    const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(budgetMs < 1 ? 1 : budgetMs);
+    int sent = 0;
+    while (g_fowIy < ny) {
+        for (; g_fowIx < nx; ++g_fowIx) {
+            Vector3 p{};
+            p.x = kFowX0 + static_cast<float>(g_fowIx) * kFowStep;
+            p.y = kFowY0 + static_cast<float>(g_fowIy) * kFowStep;
+            p.z = 0.0f;
+            callNative<void>(N_FOW_REVEAL, p, kFogMap);
+            if (((++sent) & 63) == 0 && GetTickCount64() >= end) return false;
+        }
+        g_fowIx = 0;
+        ++g_fowIy;
+    }
+    callNative<void>(N_FOW_UPDATE, true, kFogMap);
+    g_fowOn = false;
+    return true;
+}
+
 bool fillPopulation() {
     bool ok = false;
     if (nativeExists(N_INSTANTLY_FILL_VEH_POP)) {

@@ -143,6 +143,11 @@ bool g_firstPerson = false;
 bool g_sirenTraffic = false;
 bool g_rainbowPaint = false;
 int g_screenEffectIndex = 0;
+int g_clearRadiusIndex = 2;
+bool g_keepClear = false;
+bool g_pedsFlee = false;
+bool g_revealActive = false;
+ULONGLONG g_revealAsked = 0;
 bool g_recoilWarned = false;
 bool g_effectApplied = false;
 bool g_firstPersonApplied = false;
@@ -464,6 +469,10 @@ constexpr int kPuddleCount = 4;
 const char* const kOceanNames[] = {"Natural", "Calm", "Rough", "Storm"};
 const int kOceanVals[] = {-1, 0, 6, 11};
 constexpr int kOceanCount = 4;
+
+const char* const kClearRadiusNames[] = {"25 m", "50 m", "100 m", "250 m"};
+const float kClearRadiusVals[] = {25.0f, 50.0f, 100.0f, 250.0f};
+constexpr int kClearRadiusCount = 4;
 constexpr int kAutoSpeedCount = 4;
 
 const char* const kStarNames[] = {"0 Stars", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars", "6 Stars"};
@@ -753,7 +762,10 @@ void saveSettings() {
                  "saved_pos_2=%d\n"
                  "saved_x_2=%d\n"
                  "saved_y_2=%d\n"
-                 "saved_z_2=%d\n",
+                 "saved_z_2=%d\n"
+                 "clear_radius=%d\n"
+                 "keep_clear=%d\n"
+                 "peds_flee=%d\n",
                  g_god ? 1 : 0, g_neverWanted ? 1 : 0, g_infiniteAmmo ? 1 : 0, g_noRagdoll ? 1 : 0,
                  g_stamina ? 1 : 0, g_invisible ? 1 : 0, g_policeIgnore ? 1 : 0, g_lockWanted ? 1 : 0,
                  g_wantedLevel, g_healthRegen ? 1 : 0, g_noEject ? 1 : 0, g_freezePlayer ? 1 : 0,
@@ -782,7 +794,8 @@ void saveSettings() {
                  g_explosionGun ? 1 : 0, g_lightningGun ? 1 : 0, g_teleportGun ? 1 : 0,
                  g_zeroGravity ? 1 : 0, g_freezeWeather ? 1 : 0,
                  g_hasSavedPos2 ? 1 : 0, static_cast<int>(g_savedPosX2 * 100.0f),
-                 static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f));
+                 static_cast<int>(g_savedPosY2 * 100.0f), static_cast<int>(g_savedPosZ2 * 100.0f),
+                 g_clearRadiusIndex, g_keepClear ? 1 : 0, g_pedsFlee ? 1 : 0);
     std::fprintf(f, "custom_group=%d\ncustom_model=%d\nsaved_model_slot=%d\noutfit_slot=%d\nsg_paint_slot=%d\nsg_colour=%d\n", g_pedGroupIndex,
                  g_pedModelIndex, g_savedModelSlot, g_outfitSlot, g_sgPaintSlotIndex, g_sgColourIndex);
     std::fprintf(f, "ws_area=%d\nwpn_cat=%d\nwpn=%d\n", g_wsArea, g_wpnCatIndex, g_wpnIndex);
@@ -968,6 +981,9 @@ void loadSettings() {
         else if (std::strcmp(key, "teleport_gun") == 0) g_teleportGun = value != 0;
         else if (std::strcmp(key, "zero_gravity") == 0) g_zeroGravity = value != 0;
         else if (std::strcmp(key, "freeze_weather") == 0) g_freezeWeather = value != 0;
+        else if (std::strcmp(key, "clear_radius") == 0) g_clearRadiusIndex = value;
+        else if (std::strcmp(key, "keep_clear") == 0) g_keepClear = value != 0;
+        else if (std::strcmp(key, "peds_flee") == 0) g_pedsFlee = value != 0;
         else if (std::strcmp(key, "custom_group") == 0) g_pedGroupIndex = value;
         else if (std::strcmp(key, "custom_model") == 0) g_pedModelIndex = value;
         else if (std::strcmp(key, "saved_model_slot") == 0) g_savedModelSlot = value;
@@ -1002,6 +1018,7 @@ void loadSettings() {
     if (g_savedModelSlot < 0 || g_savedModelSlot >= 4) g_savedModelSlot = 0;
     if (g_outfitSlot < 0 || g_outfitSlot >= 5) g_outfitSlot = 0;
     if (g_timeIndex < 0 || g_timeIndex >= kTimeCount) g_timeIndex = 0;
+    if (g_clearRadiusIndex < 0 || g_clearRadiusIndex >= kClearRadiusCount) g_clearRadiusIndex = 2;
     if (g_vehicleClassIndex < 0 || g_vehicleClassIndex >= kVehicleClassCount) g_vehicleClassIndex = 0;
     if (g_vehicleIndex < 0 || g_vehicleIndex >= kVehicleClasses[g_vehicleClassIndex].count) g_vehicleIndex = 0;
     if (g_wantedLevel < 0 || g_wantedLevel >= kStarCount) g_wantedLevel = 0;
@@ -3113,11 +3130,64 @@ void actTeleportSpace() {
 }
 
 void actClearArea() {
-    setStatus(game::clearAreaNearPlayer(100.0f) ? "Cleared traffic & peds within 100 m." : "No player.");
+    const float r = kClearRadiusVals[g_clearRadiusIndex];
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Cleared traffic & peds within %s.", kClearRadiusNames[g_clearRadiusIndex]);
+    setStatus(game::clearAreaNearPlayer(r) ? buf : "No player.");
 }
 
 void actClearPeds() {
-    setStatus(game::clearPedsNearPlayer(100.0f) ? "Cleared peds within 100 m." : "No player.");
+    const float r = kClearRadiusVals[g_clearRadiusIndex];
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Cleared peds within %s.", kClearRadiusNames[g_clearRadiusIndex]);
+    setStatus(game::clearPedsNearPlayer(r) ? buf : "No player.");
+}
+
+void actTimeMorning() {
+    game::setClock(7, 0);
+    setStatus("Time: 07:00 (morning).");
+}
+
+void actTimeNoon() {
+    game::setClock(12, 0);
+    setStatus("Time: 12:00 (noon).");
+}
+
+void actTimeSunset() {
+    game::setClock(19, 0);
+    setStatus("Time: 19:00 (sunset).");
+}
+
+void actTimeMidnight() {
+    game::setClock(0, 0);
+    setStatus("Time: 00:00 (midnight).");
+}
+
+void actNaturalWeather() {
+    game::clearWeatherOverride();
+    g_freezeWeather = false;
+    setStatus("Weather handed back to the game.");
+}
+
+void actRevealMap() {
+    if (g_revealActive) {
+        setStatus("Already revealing the map. Wait a few seconds.");
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (g_revealAsked == 0 || now > g_revealAsked + 4000) {
+        g_revealAsked = now;
+        setStatus("Press Reveal Map again to clear all map fog. This cannot be undone.");
+        return;
+    }
+    g_revealAsked = 0;
+    if (!game::revealMapStart()) {
+        setStatus("Reveal Map is not available on this game.");
+        return;
+    }
+    g_revealActive = true;
+    appendLog("world: reveal map start");
+    setStatus("Revealing the map...");
 }
 
 void recoilApply(Entity ped);
@@ -3193,6 +3263,10 @@ void actResetToggles() {
     g_noRestrictedAreas = g_bulletproofTyres = g_blackout = false;
     g_bulletproof = g_fireproof = g_explosionproof = g_meleeproof = false;
     g_lockDoors = g_autoFlip = false;
+    g_keepClear = g_pedsFlee = false;
+    g_clearRadiusIndex = 2;
+    game::revealMapStop();
+    g_revealActive = false;
     if (g_explosiveAmmo) game::setExplosiveAmmo(false);
     g_explosiveAmmo = false;
     if (g_fireAmmo) game::setFireAmmo(false);
@@ -4969,11 +5043,19 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeToggle("Freeze Time", &g_freezeTime));
         page.items.push_back(MenuItem::makeToggle("Freeze Weather", &g_freezeWeather));
         page.items.push_back(MenuItem::makeToggle("Slow Motion", &g_slowMotion));
+        page.items.push_back(MenuItem::makeAction("Morning (07:00)", actTimeMorning));
+        page.items.push_back(MenuItem::makeAction("Noon (12:00)", actTimeNoon));
+        page.items.push_back(MenuItem::makeAction("Sunset (19:00)", actTimeSunset));
+        page.items.push_back(MenuItem::makeAction("Midnight (00:00)", actTimeMidnight));
+        page.items.push_back(MenuItem::makeAction("Natural Weather", actNaturalWeather));
         world.pages.push_back(page);
     }
     {
         MenuPage page;
         page.name = "ENVIRONMENT";
+        page.items.push_back(MenuItem::makeChoice("Clear Radius", &g_clearRadiusIndex, kClearRadiusNames, kClearRadiusCount));
+        page.items.push_back(MenuItem::makeToggle("Keep Area Clear", &g_keepClear));
+        page.items.push_back(MenuItem::makeToggle("Peds Flee From You", &g_pedsFlee));
         page.items.push_back(MenuItem::makeToggle("No Random Police", &g_noRandomPolice));
         page.items.push_back(MenuItem::makeToggle("Blackout (No City Lights)", &g_blackout));
         page.items.push_back(MenuItem::makeChoice("Gravity", &g_gravityIndex, kGravityNames, kGravityCount));
@@ -4992,6 +5074,7 @@ void buildMenu() {
         page.items.push_back(MenuItem::makeAction("Fill Traffic & Peds", actFillPopulation));
         page.items.push_back(MenuItem::makeAction("Delete All Trains", actDeleteTrains));
         page.items.push_back(MenuItem::makeAction("Lightning Strike", actLightning));
+        page.items.push_back(MenuItem::makeAction("Reveal Map", actRevealMap));
         page.items.push_back(MenuItem::makeChoice("Screen Effect", &g_screenEffectIndex, kEffectNames, kEffectCount));
         world.pages.push_back(page);
     }
@@ -5425,6 +5508,10 @@ void onToggleChanged(const MenuItem& it, bool on) {
         if (!on) game::zeroGravityTick(game::playerPed(), false, 0.0f);
         appendLog(on ? "power: zero gravity on" : "power: zero gravity off");
         setStatus(on ? "Zero Gravity on. Hold Space on foot to float up." : "Zero Gravity off.");
+    } else if (it.toggle == &g_keepClear) {
+        setStatus(on ? "Keep Area Clear on. Clears traffic & peds around you every 1.5 s." : "Keep Area Clear off.");
+    } else if (it.toggle == &g_pedsFlee) {
+        setStatus(on ? "Peds Flee From You on." : "Peds Flee From You off.");
     } else if (it.toggle == &g_freezeWeather) {
         game::setWeatherFrozen(on);
         setStatus(on ? "Weather frozen." : "Weather can change again.");
@@ -5634,6 +5721,12 @@ void onChoiceChanged(const MenuItem& it) {
             label = g_sgLabels[g_sgIndex].c_str();
         char buf[128];
         std::snprintf(buf, sizeof(buf), "Selected: %s.", label);
+        setStatus(buf);
+        return;
+    }
+    if (it.choice == &g_clearRadiusIndex) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Clear radius: %s.", kClearRadiusNames[g_clearRadiusIndex]);
         setStatus(buf);
         return;
     }
@@ -6120,6 +6213,7 @@ void tickApply() {
     if (g_policeIgnore) game::setPoliceIgnore(ped, true);
     if (g_noEject) game::setCanBeKnockedOff(ped, true);
     if (g_freezePlayer) game::setFreezePosition(ped, true);
+    if (g_pedsFlee) game::setAllRandomPedsFlee(ped);
     static ULONGLONG prevFrame = 0;
     const ULONGLONG frameNow = GetTickCount64();
     float dt = prevFrame ? static_cast<float>(frameNow - prevFrame) / 1000.0f : 0.0f;
@@ -6176,6 +6270,19 @@ void tickApply() {
     if (g_trafficIndex != 4 || g_pedsIndex != 4) {
         game::applyDensity(g_trafficIndex == 4 ? -1.0f : kDensityVals[g_trafficIndex],
                            g_pedsIndex == 4 ? -1.0f : kDensityVals[g_pedsIndex]);
+    }
+    {
+        static ULONGLONG s_nextKeepClear = 0;
+        const ULONGLONG kcNow = GetTickCount64();
+        if (g_keepClear && kcNow >= s_nextKeepClear) {
+            s_nextKeepClear = kcNow + 1500;
+            game::clearAreaNearPlayer(kClearRadiusVals[g_clearRadiusIndex]);
+        }
+    }
+    if (g_revealActive && game::revealMapTick(3)) {
+        g_revealActive = false;
+        appendLog("world: reveal map done");
+        setStatus("Map revealed. Open the pause map.");
     }
     if (g_gravityIndex != 0) game::setGravityLevel(g_gravityIndex);  // hold it every frame in case the game resets it
     if (!g_superJump) game::gravityTick(ped, g_gravityIndex, dt);

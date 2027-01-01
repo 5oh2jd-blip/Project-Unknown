@@ -137,6 +137,11 @@ void zeroGravityTick(Entity ped, bool on, float dt);
 bool spawnGravityWell();
 void clearGravityWell();
 void setWeatherFrozen(bool on);
+void clearWeatherOverride();
+void setAllRandomPedsFlee(Entity ped);
+bool revealMapStart();
+bool revealMapTick(int budgetMs);
+void revealMapStop();
 bool fillPopulation();
 
 // Batch: powers fix and movement extras.

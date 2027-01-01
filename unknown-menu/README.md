@@ -478,3 +478,9 @@ helper scripts for this game build.
 - BODY slider caps are wider: -2.00 to +5.00 instead of -0.50 to +1.50.
 ## Version 0.9.64 (story character by model)
 - Story character detection now uses the ped's own model (Jason player_story000_01, Lucia player_story000_00), so the BODY sliders are saved for the right character.
+## Version 0.9.65 (more world options)
+- WEATHER & TIME: new quick time actions Morning (07:00), Noon (12:00), Sunset (19:00) and Midnight (00:00). New Natural Weather action hands weather back to the game (it clears the forced weather & turns Freeze Weather off).
+- ENVIRONMENT: new Clear Radius list (25 m, 50 m, 100 m, 250 m) sets how far Clear Area and Clear Nearby Peds reach.
+- ENVIRONMENT: new Keep Area Clear toggle clears traffic & peds around you every 1.5 s (same radius as Clear Radius).
+- ENVIRONMENT: new Peds Flee From You toggle makes ambient peds run from you.
+- POPULATION & FX: new Reveal Map action clears the fog from the pause map. Press it twice within 4 s to confirm; the game saves the cleared fog.
