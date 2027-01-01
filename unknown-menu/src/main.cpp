@@ -34,6 +34,7 @@
 #include "bank.h"
 #include "update.h"
 #include "vise_api.h"
+#include "selftest.h"
 
 float g_uiOffX = 0.0f;
 float g_uiOffY = 0.0f;
@@ -7033,6 +7034,7 @@ void initOnce() {
                   game::exists(ped) ? 1 : 0, static_cast<int>(nativeExists(0x6471F11FF69D8A77ULL)), g_weatherIndex,
                   g_vehicleIndex, inblock::patchedCount());
     appendLog(msg);
+    selftest::run();
 }
 
 void scriptMain() {

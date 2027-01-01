@@ -516,3 +516,7 @@ helper scripts for this game build.
 - SYSTEM / UI LAYOUT has a new Menu Key choice (F1 to F12, default F2). The menu footer & the powers line show the chosen key. Settings keep it as menu_key.
 - The mouse wheel moves the selection in every list while the menu is open.
 - menu.log gets a `use: <item>` line before each menu action & toggle runs, so the last action shows after a crash.
+## Version 0.9.74 (Start-up self-test)
+- At start-up the menu checks the ViceHook functions it uses (59 exports), key ViceHook features, the game build & its 205 game native ids. It writes one short report to menu.log, with `selftest:` lines.
+- Each missing native or ViceHook function gets its own line. The last line says `selftest: result all OK` or `selftest: result N problems`.
+- The report also shows if the player ped was found, the number of input hooks, and if the VISE core weapon tuning export is ready.
