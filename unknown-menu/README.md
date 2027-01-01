@@ -508,3 +508,5 @@ helper scripts for this game build.
 - Removed unused code: old paint name & colour tables, unused outfit-collection native ids, unused VISE timecycle wrappers & types, unused game native ids, old money helper, unused UI constant & rounded-rectangle drawing helper.
 - Speed: body sliders are re-applied every 250 ms instead of every frame, traffic & ped density every 750 ms, body labels rebuild only when the character changes, the story character lookup is cached by model, speedometer speed is read only when the speedometer is shown, and Zero Gravity stops at once when it is off.
 - No menu option changed.
+## Version 0.9.72 (Body sliders)
+- Body sliders apply every frame again, as in 0.9.70. The 250 ms hold in 0.9.71 is removed.

@@ -6630,18 +6630,12 @@ void tickApply() {
     }
     static ULONGLONG nextSlowTick = 0;
     const ULONGLONG now = GetTickCount64();
-    {  // body sliders held for the story character played: the game puts its own body values back
-        static ULONGLONG s_nextBody = 0;
-        static Entity s_bodyPed{};
-        if (now >= s_nextBody || ped != s_bodyPed) {
-            s_nextBody = now + 250;
-            s_bodyPed = ped;
-            const int w = game::storyCharacter(ped);
-            if (w == 0 || w == 1) {
-                g_bodyWho = w;
-                for (int i = 0; i < kBodySliderCount; ++i)
-                    if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
-            }
+    {  // body sliders held every frame for the story character played: the game puts its own body values back
+        const int w = game::exists(ped) ? game::storyCharacter(ped) : -1;
+        if (w == 0 || w == 1) {
+            g_bodyWho = w;
+            for (int i = 0; i < kBodySliderCount; ++i)
+                if (g_bodySet[w][i] && g_bodyVal[w][i] != 0.0f) bodyApplySlider(ped, i, g_bodyVal[w][i]);
         }
     }
     if (g_sirenTraffic) {
